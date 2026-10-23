@@ -11,11 +11,14 @@ import type { RenderContext } from '../render/RenderStage';
 import { createEditStageBundle } from '../render/editStages';
 import type { LutData } from '../render/lut/lutTypes';
 import { encodePng16Async, rgba8ToRgb16TopDown, rgbaFloatToRgb16TopDown } from './png16';
+import type { RawSourceRef } from '../raw/rawTypes';
 
 export type ExportFormat = 'jpeg' | 'png' | 'webp' | 'png16';
 
 export interface ExportRequest {
   jobId: number;
+  /** High-bit-depth working source; original buffer is never decoded when present. */
+  rawSource?: RawSourceRef;
   buffer: ArrayBuffer;
   meta: ImageMeta;
   params: EditParams;
@@ -41,6 +44,8 @@ export interface ExportResponse {
   width?: number;
   height?: number;
   error?: string;
+  errorCode?: string;
+  source?: { mode: 'high-bit-depth' | 'cpu-tile-fallback' | 'legacy-8-bit'; reason: string };
 }
 
 const workerScope = self as unknown as DedicatedWorkerGlobalScope;
@@ -119,6 +124,8 @@ function readCurrentFramebufferRgba8TopDown(
 }
 
 async function renderEditedPng(req: ExportRequest): Promise<{ bytes: Uint8Array; raw: boolean; width: number; height: number }> {
+  // Tile reads belong to the authorized renderer bridge in exporter.ts, never decodeFull().
+  if (req.rawSource) throw new Error('RAW export requires the authorized tile reader');
   const bitmap = await decodeFull(req.buffer, req.meta);
 
   const glCanvas = new OffscreenCanvas(bitmap.width, bitmap.height);

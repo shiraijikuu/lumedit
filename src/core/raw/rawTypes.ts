@@ -36,5 +36,10 @@ export interface RawSourceManifest {
   tiles: RawTileDescriptor[];
 }
 
+/** Serializable source reference shared by editor and export; never contains paths or display pixels. */
+export interface RawSourceRef {
+  manifest: RawSourceManifest;
+}
+
 /** UI state vocabulary; a source is created only after explicit opt-in. */
 export type RawSourceState = 'disabled' | 'preview' | 'preparing' | 'ready' | 'fallback';

@@ -201,3 +201,39 @@ export function encodePng16(samples: Uint16Array, w: number, h: number, channels
 export async function encodePng16Async(samples: Uint16Array, w: number, h: number, channels: 3 | 4): Promise<Uint8Array> {
   return png16WithIdat(await zlibDeflate(png16Raw(samples, w, h, channels)), w, h, channels);
 }
+
+/** Top-down RGB rows; retain only encoded chunks, never a complete uncompressed image. */
+export async function encodePng16Rows(rows: AsyncIterable<Uint16Array>, w: number, h: number): Promise<Uint8Array> {
+  if (!Number.isSafeInteger(w) || !Number.isSafeInteger(h) || w <= 0 || h <= 0) throw new Error('Invalid PNG dimensions');
+  if (typeof CompressionStream === 'undefined') throw new Error('Streaming PNG16 compression is unavailable');
+  const output = new ByteWriter();
+  // Reuse the existing container encoder's signature and IHDR, without its empty IDAT/IEND.
+  output.push(png16WithIdat(new Uint8Array(0), w, h, 3).subarray(0, 33));
+  const stream = new CompressionStream('deflate'), writer = stream.writable.getWriter();
+  const consume = (async () => {
+    const reader = stream.readable.getReader();
+    try {
+      for (;;) {
+        const next = await reader.read(); if (next.done) break;
+        writeChunk(output, 'IDAT', next.value);
+      }
+    } finally { reader.releaseLock(); }
+  })();
+  // Attach a handler immediately; producer errors must not create unhandled reader rejections.
+  void consume.catch(() => {});
+  let count = 0;
+  try {
+    for await (const row of rows) {
+      if (++count > h || row.length !== w * 3) throw new Error('Invalid PNG16 row dimensions');
+      const bytes = new Uint8Array(1 + w * 6), view = new DataView(bytes.buffer);
+      for (let i = 0; i < row.length; i++) view.setUint16(1 + i * 2, row[i], false);
+      await writer.write(bytes);
+    }
+    if (count !== h) throw new Error('Incomplete PNG16 rows');
+    await writer.close(); await consume;
+  } catch (error) {
+    await writer.abort(error).catch(() => {}); await consume.catch(() => {}); throw error;
+  } finally { writer.releaseLock(); }
+  writeChunk(output, 'IEND', new Uint8Array(0));
+  return output.toBytes();
+}

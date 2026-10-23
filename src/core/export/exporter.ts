@@ -4,8 +4,11 @@
 import type { ExportFormat, ExportRequest, ExportResponse } from './exportWorker';
 import { rewriteTiffExif } from '../metadata/exifRewriter';
 import { injectExif } from '../metadata/metadataInject';
+import { runRawExport } from './rawExport';
+import { renderRawExportFloat } from './rawExportGpu';
 
 let worker: Worker | null = null;
+const legacySource = { mode: 'legacy-8-bit', reason: 'legacy-bitmap-input' } as const;
 let jobSeq = 1;
 const pending = new Map<number, (resp: ExportResponse) => void>();
 
@@ -65,6 +68,9 @@ function mimeOf(format: ExportFormat): string {
 }
 
 export interface ExportRunOptions {
+  /** Bounded opaque-ID reader; defaults to the main-process authorized cache API. */
+  rawTileReader?: (entryId: string, tileId: string) => Promise<Uint8Array>;
+  rawForceCpu?: boolean;
   /** 取消探测：长耗时步骤（Worker 渲染、水印离屏合成）之后轮询，命中立即放弃 */
   isCancelled?: () => boolean;
 }
@@ -78,6 +84,18 @@ export async function runExport(
   opts?: ExportRunOptions
 ): Promise<ExportResponse> {
   const check = (): boolean => !!opts?.isCancelled?.();
+  if (req.rawSource) {
+    const result = await runRawExport(req, {
+      readTile: opts?.rawTileReader ?? ((entryId, tileId) => window.api.readRawTile(entryId, tileId)),
+      isCancelled: opts?.isCancelled,
+      renderFloat: opts?.rawForceCpu ? undefined : renderRawExportFloat,
+    });
+    if (result.ok && result.bytes && req.keepExif && req.meta.tiff) {
+      const tiff = rewriteTiffExif(req.meta.tiff, req.stripGps, { width: result.width!, height: result.height! });
+      if (tiff) result.bytes = injectExif('png', result.bytes, tiff);
+    }
+    return result;
+  }
   // 0) 多重叠加图层：主线程按路径读好图片字节，随任务交给 Worker 的 BlendStage（缺失层跳过）
   const blendBuffers: Record<string, ArrayBuffer> = {};
   const bp = req.params.blend;
@@ -107,7 +125,7 @@ export async function runExport(
       const tiff = rewriteTiffExif(req.meta.tiff, req.stripGps, { width: inter.width, height: inter.height });
       if (tiff) bytes16 = injectExif('png', bytes16, tiff);
     }
-    return { jobId: -1, ok: true, bytes: bytes16, width: inter.width, height: inter.height };
+    return { jobId: -1, ok: true, bytes: bytes16, width: inter.width, height: inter.height, source: legacySource };
   }
 
   let bmp: ImageBitmap;
@@ -183,5 +201,5 @@ export async function runExport(
     if (tiff) bytes = injectExif(req.format, bytes, tiff);
   }
 
-  return { jobId: -1, ok: true, bytes, width: W, height: H };
+  return { jobId: -1, ok: true, bytes, width: W, height: H, source: legacySource };
 }
