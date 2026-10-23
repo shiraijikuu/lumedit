@@ -1,4 +1,5 @@
 import type { TargetFormat } from './gpuUtils';
+import type { RawRenderMode, RawRenderReason } from './gpuCapabilities';
 import type { TexturePool } from './texturePool';
 import type { EditParams } from '@/types/EditParams';
 
@@ -14,6 +15,9 @@ export type RenderContext = {
    * 输入纹理始终是 RGBA8；仅管线中间纹理按此格式分配。缺省按 rgba8，保证旧调用点零改动。
    */
   targetFormat?: TargetFormat;
+  /** Future RAW input path decision; no high-bit-depth source is uploaded by this field. */
+  rawRenderMode?: RawRenderMode;
+  rawRenderReason?: RawRenderReason;
 };
 
 export interface RenderStage {
