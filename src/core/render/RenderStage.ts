@@ -12,12 +12,15 @@ export type RenderContext = {
    * 中间渲染目标格式。能力探测后由渲染器/导出 Worker 决定：
    * - 'rgba8'   ：不支持浮点颜色缓冲时回退（旧行为）
    * - 'rgba16f' ：半浮点中间纹理，消除多级串联的量化色带，且能在 Stage 间保留 >1 的高光
-   * 输入纹理始终是 RGBA8；仅管线中间纹理按此格式分配。缺省按 rgba8，保证旧调用点零改动。
+   * Legacy input is RGBA8; RAW uses linear RGBA16F with rawLinearInput=true.
+   * 缺省按 rgba8，保证旧调用点零改动。
    */
   targetFormat?: TargetFormat;
-  /** Future RAW input path decision; no high-bit-depth source is uploaded by this field. */
+  /** Explicit shared capability decision for the current RAW source. */
   rawRenderMode?: RawRenderMode;
   rawRenderReason?: RawRenderReason;
+  /** The input is linear Rec.2020 binary16; pipeline adapts it once to extended sRGB. */
+  rawLinearInput?: boolean;
 };
 
 export interface RenderStage {

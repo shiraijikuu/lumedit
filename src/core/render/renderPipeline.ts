@@ -1,6 +1,7 @@
 import type { EditParams } from '@/types/EditParams';
 import type { RenderContext, RenderStage } from './RenderStage';
 import { releaseTarget } from './texturePool';
+import { convertRawWorkingInput } from './rawWorkingInput';
 
 export interface PipelineOutput {
   texture: WebGLTexture;
@@ -24,7 +25,7 @@ export function runPipeline(
   params: EditParams,
   context: RenderContext
 ): PipelineOutput {
-  let texture = inputTexture;
+  let texture = context.rawLinearInput ? convertRawWorkingInput(inputTexture, context) : inputTexture;
   for (const stage of stages) {
     const prevW = context.width;
     const prevH = context.height;

@@ -13,6 +13,9 @@ function bucketKey(width: number, height: number, format: TargetFormat): string 
 export class TexturePool {
   private free = new Map<string, WebGLTexture[]>();
   private owned = new Set<WebGLTexture>();
+  /** Allocation identity prevents a float handle entering an RGBA8 bucket. */
+  private allocation = new WeakMap<WebGLTexture, string>();
+  private available = new WeakSet<WebGLTexture>();
   /** 当前拥有的纹理总数（含空闲桶内待复用），与历史语义保持一致 */
   get liveCount(): number {
     return this.owned.size;
@@ -25,10 +28,13 @@ export class TexturePool {
     const key = bucketKey(width, height, format);
     const bucket = this.free.get(key);
     if (bucket && bucket.length > 0) {
-      return bucket.pop()!;
+      const tex = bucket.pop()!;
+      this.available.delete(tex);
+      return tex;
     }
     const tex = createTargetTexture(this.gl, width, height, format);
     this.owned.add(tex);
+    this.allocation.set(tex, key);
     return tex;
   }
 
@@ -39,6 +45,8 @@ export class TexturePool {
       return;
     }
     const key = bucketKey(width, height, format);
+    if (this.allocation.get(texture) !== key) throw new Error('TexturePool release dimensions/format mismatch');
+    if (this.available.has(texture)) throw new Error('TexturePool texture already released');
     const bucket = this.free.get(key) ?? [];
     if (bucket.length >= MAX_FREE_PER_BUCKET) {
       this.owned.delete(texture);
@@ -46,6 +54,7 @@ export class TexturePool {
       return;
     }
     bucket.push(texture);
+    this.available.add(texture);
     this.free.set(key, bucket);
   }
 
@@ -63,6 +72,8 @@ export class TexturePool {
   dispose(): void {
     for (const t of this.owned) this.gl.deleteTexture(t);
     this.owned.clear();
+    this.allocation = new WeakMap();
+    this.available = new WeakSet();
     this.free.clear();
   }
 }

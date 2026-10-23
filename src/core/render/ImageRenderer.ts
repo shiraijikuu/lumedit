@@ -12,6 +12,9 @@ import {
 } from './gpuUtils';
 import { TexturePool, releaseTarget } from './texturePool';
 import { HistogramAnalyzer, type AnalysisResult } from '../analysis/HistogramAnalyzer';
+import { RawInputController, type RawRenderSource, type RawFloatFrame } from './rawInput';
+import { detectRenderCapabilities, type RawRenderDecision, type RawRenderBudget } from './gpuCapabilities';
+import { convertRawWorkingInput, disposeRawWorkingInput } from './rawWorkingInput';
 
 export class ImageRenderer {
   private readonly canvas: HTMLCanvasElement;
@@ -25,6 +28,12 @@ export class ImageRenderer {
   private inputBitmap: ImageBitmap | null = null;
   private inputSourceCanvas: OffscreenCanvas | null = null;
   private inputTexture: WebGLTexture | null = null;
+  private rawSource: RawRenderSource | null = null;
+  private rawInput: RawInputController | null = null;
+  private rawFrame: RawFloatFrame | null = null;
+  private rawDecision: RawRenderDecision | null = null;
+  private rawBudget: RawRenderBudget = { maxBytes: 64 * 1024 * 1024 };
+  private rawGeneration = 0;
   private currentTexture: WebGLTexture | null = null;
   private inputW = 0;
   private inputH = 0;
@@ -139,6 +148,12 @@ export class ImageRenderer {
   }
 
   setInputImage(bitmap: ImageBitmap): void {
+    ++this.rawGeneration;
+    this.clearRawInput();
+    this.setBitmapInput(bitmap);
+  }
+
+  private setBitmapInput(bitmap: ImageBitmap): void {
     if (this.inputBitmap) {
       this.inputBitmap.close();
     }
@@ -149,6 +164,61 @@ export class ImageRenderer {
     this.currentTexture = null;
     this.inputBitmap = bitmap;
     this.uploadInputTexture();
+    this.renderPreview();
+  }
+
+  private clearRawInput(): void {
+    if (this.currentTexture && this.currentTexture !== this.inputTexture) {
+      releaseTarget(this.context, this.currentTexture, this.outW, this.outH);
+      this.currentTexture = null;
+    }
+    if (this.rawFrame?.texture === this.inputTexture) {
+      this.inputTexture = null;
+      this.currentTexture = null;
+    }
+    this.rawFrame = null;
+    this.rawInput?.dispose(); this.rawInput = null; this.rawSource = null; this.rawDecision = null;
+    this.context.rawLinearInput = false;
+    this.context.rawRenderMode = undefined; this.context.rawRenderReason = undefined;
+  }
+
+  getRawRenderDecision(): RawRenderDecision | null { return this.rawDecision; }
+
+  /**
+   * Adopt a committed Task4 source. Caller retains ownership of its display-only
+   * preview. Full-image fit uses a bounded float atlas, so all existing normalized
+   * geometry/mask coordinates remain valid. Detail consumers use RawInputController
+   * viewports; they must retain sourceRect when positioning a regional atlas.
+   */
+  async setRawSource(source: RawRenderSource, budget: RawRenderBudget = this.rawBudget): Promise<void> {
+    const generation = ++this.rawGeneration;
+    this.clearRawInput();
+    if (!this.gl) throw new Error('RAW renderer context unavailable');
+    const gl = this.gl;
+    this.ensurePool();
+    const controller = new RawInputController(gl, this.pool!, source, detectRenderCapabilities(gl), budget);
+    this.rawInput = controller; this.rawSource = source; this.rawBudget = budget;
+    this.rawDecision = controller.decision;
+    const frame = await controller.requestViewport({ x: 0, y: 0, width: source.manifest.width,
+      height: source.manifest.height, overlap: 0 }, 1);
+    if (generation !== this.rawGeneration || this.gl !== gl) {
+      if (frame.kind === 'float') frame.release();
+      return;
+    }
+    if (frame.kind === 'preview') {
+      const bitmap = await createImageBitmap(frame.preview);
+      if (generation !== this.rawGeneration || this.gl !== gl) { bitmap.close(); return; }
+      this.setBitmapInput(bitmap);
+    } else {
+      if (this.inputTexture) gl.deleteTexture(this.inputTexture);
+      this.inputBitmap?.close(); this.inputBitmap = null; this.inputSourceCanvas = null;
+      this.rawFrame = frame; this.inputTexture = frame.texture; this.currentTexture = null;
+      this.inputW = frame.width; this.inputH = frame.height;
+      this.targetFormat = 'rgba16f'; this.context.targetFormat = 'rgba16f';
+      this.context.rawLinearInput = true;
+    }
+    this.context.rawRenderMode = controller.decision.mode;
+    this.context.rawRenderReason = controller.decision.reason;
     this.renderPreview();
   }
 
@@ -206,13 +276,14 @@ export class ImageRenderer {
 
     let texture: WebGLTexture;
     if (this.compareOriginal) {
-      texture = this.inputTexture;
+      this.context.width = this.inputW; this.context.height = this.inputH;
+      texture = this.context.rawLinearInput ? convertRawWorkingInput(this.inputTexture, this.context) : this.inputTexture;
       this.outW = this.inputW;
       this.outH = this.inputH;
     } else {
       // 每帧从输入尺寸开始（GeometryStage 会改写 context 尺寸）
-      this.context.width = this.inputBitmap!.width;
-      this.context.height = this.inputBitmap!.height;
+      this.context.width = this.inputW;
+      this.context.height = this.inputH;
       const out = runPipeline(
         this.gl,
         this.stages,
@@ -372,7 +443,18 @@ export class ImageRenderer {
       if (cut > offsetX) {
         gl.enable(gl.SCISSOR_TEST);
         gl.scissor(offsetX, 0, Math.min(pixelWidth, cut) - offsetX, pixelHeight);
-        this.blit.draw(gl, this.inputTexture);
+        if (this.context.rawLinearInput) {
+          const w = this.context.width, h = this.context.height;
+          this.context.width = this.inputW; this.context.height = this.inputH;
+          gl.disable(gl.SCISSOR_TEST);
+          const original = convertRawWorkingInput(this.inputTexture, this.context);
+          // The adapter draws to its own FBO and resets viewport; restore display state.
+          gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.viewport(offsetX, offsetY, drawWidth, drawHeight);
+          gl.enable(gl.SCISSOR_TEST);
+          this.blit.draw(gl, original);
+          releaseTarget(this.context, original, this.inputW, this.inputH);
+          this.context.width = w; this.context.height = h;
+        } else this.blit.draw(gl, this.inputTexture);
         gl.disable(gl.SCISSOR_TEST);
       }
     }
@@ -509,8 +591,11 @@ export class ImageRenderer {
   }
 
   destroy(): void {
+    ++this.rawGeneration;
+    this.clearRawInput();
     if (!this.gl) return;
     const gl = this.gl;
+    disposeRawWorkingInput(gl);
 
     this.stages.forEach((stage) => stage.destroy());
     this.stages = [];
@@ -544,6 +629,10 @@ export class ImageRenderer {
   private onContextLost = (e: Event): void => {
     e.preventDefault();
     if (!this.gl) return;
+    ++this.rawGeneration;
+    this.rawFrame = null;
+    this.rawInput?.dispose(); this.rawInput = null;
+    disposeRawWorkingInput(this.gl);
     // 触发所有 Stage 销毁，置空内部状态，保证恢复后重新初始化
     this.stages.forEach((stage) => stage.destroy());
     this.blit.destroy();
@@ -573,7 +662,9 @@ export class ImageRenderer {
     this.context.targetFormat = this.targetFormat;
 
     // 重新上传原图
-    this.uploadInputTexture();
+    if (this.rawSource) {
+      void this.setRawSource(this.rawSource, this.rawBudget).catch(error => console.error('[ImageRenderer] RAW restore failed', error));
+    } else this.uploadInputTexture();
     // 上层重建 Stage 内资源（内置 LUT 从内存重建，外部 LUT 重新解析喂入）
     this.restoreHooks.forEach((hook) => {
       try {
