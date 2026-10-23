@@ -96,6 +96,19 @@ export async function runRawRenderTests(): Promise<void> {
   check(small.kind === 'float' && small.width <= 16 && small.height <= 16, 'tiled float keeps bounded atlas');
   check(constrained.decision.mode === 'tiled-rgba16f', 'large image does not silently fall back'); small.release();
 
+  const thin = new RawInputController(fake.gl, pool, {
+    manifest, preview: {} as ImageBitmap, readTile: async (_entry, id) => tileBytes(id === 'tile-0' ? 0 : 1),
+  }, { ...capabilities, allocationBudgetBytes: 10 * 8 }, { maxBytes: 10 * 32 });
+  const thinSizes: Array<{ width: number; height: number }> = [];
+  for (const viewport of [{ x: 0, y: 0, width: 512, height: 1, overlap: 0 },
+    { x: 0, y: 0, width: 1, height: 256, overlap: 0 }]) {
+    const narrow = await thin.requestViewport(viewport, 1);
+    check(narrow.kind === 'float', 'thin viewport remains float');
+    thinSizes.push({ width: narrow.width, height: narrow.height }); narrow.release();
+  }
+  equal(thinSizes, [{ width: 10, height: 1 }, { width: 1, height: 10 }], 'thin horizontal/vertical atlas stays within ten-pixel budget');
+  thin.dispose();
+
   let fallbackReads = 0;
   const preview = { width: 8, height: 4 } as ImageBitmap;
   const unsupported = { ...capabilities, floatRenderable: false, floatFailureReason: 'float-extension-missing' as const };
@@ -130,7 +143,7 @@ export async function runRawRenderTests(): Promise<void> {
 if (typeof window === 'undefined') void runRawRenderTests().catch(error => { console.error(error); process.exitCode = 1; });
 
 export async function runRawRenderGpuTests(): Promise<void> {
-  await runRawRenderTests();
+  // Node contract coverage runs independently; run GPU cases even when a separate contract fails.
   const canvas = document.createElement('canvas'); canvas.width = 512; canvas.height = 256;
   canvas.style.width = '512px'; canvas.style.height = '256px'; document.body.append(canvas);
   const renderer = new ImageRenderer(canvas), gl = renderer.getGLContext()!;
@@ -193,6 +206,21 @@ export async function runRawRenderGpuTests(): Promise<void> {
   const legacyPixels = renderer.readOutputPixels(8)!;
   check(legacyPixels.data[0] === 0 && legacyPixels.data[1] === 255, 'legacy ImageBitmap path unchanged');
   check(renderer.getRawRenderDecision() === null, 'legacy switch clears RAW state');
+  let resumeTile!: () => void;
+  const tileGate = new Promise<void>(resolve => { resumeTile = resolve; });
+  const adoption = renderer.setRawSource({ ...source, readTile: async (_entry, id) => {
+    await tileGate; return tileBytes(id === 'tile-0' ? 0 : 1);
+  } });
+  const duringRead = structuredClone(defaultEditParams); duringRead.geometry.width = 0.5;
+  renderer.setParams(duringRead); renderer.renderPreview();
+  equal(renderer.getOutputSize(), { width: 4, height: 4 }, 'legacy frame can render while RAW read is deferred');
+  const pendingStats = renderer.getPoolStats()!;
+  check(pendingStats.liveCount - pendingStats.freeCount === 1, 'one legacy output is checked out during deferred read');
+  resumeTile(); await adoption;
+  const adoptedStats = renderer.getPoolStats()!;
+  check(adoptedStats.liveCount - adoptedStats.freeCount === 2,
+    `RAW adoption releases latest legacy output; expected input + current only, found ${adoptedStats.liveCount - adoptedStats.freeCount}`);
+  equal(renderer.getOutputSize(), { width: 256, height: 256 }, 'RAW adoption uses current edit geometry');
   renderer.destroy(); preview.close();
   // Simulate just the external extension report, keeping the actual byte-preview GPU path real.
   const fallbackCanvas = document.createElement('canvas'); fallbackCanvas.style.width = '64px'; fallbackCanvas.style.height = '32px';

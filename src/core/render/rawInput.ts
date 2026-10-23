@@ -119,8 +119,14 @@ export class RawInputController {
     const maxPixels = Math.floor(Math.min(this.capabilities.allocationBudgetBytes / 8, this.budget.maxBytes / 32));
     const ratio = Math.min(scale, 1, this.capabilities.maxTextureSize / rect.width,
       this.capabilities.maxTextureSize / rect.height, Math.sqrt(maxPixels / (rect.width * rect.height)));
-    const width = Math.max(1, Math.floor(rect.width * ratio));
-    const height = Math.max(1, Math.floor(rect.height * ratio));
+    let width = Math.max(1, Math.floor(rect.width * ratio));
+    let height = Math.max(1, Math.floor(rect.height * ratio));
+    // The one-pixel minimum can invalidate area scaling on a thin viewport.
+    // Recheck the integer area before allocating either CPU or GPU storage.
+    if (width * height > maxPixels) {
+      if (width >= height) width = Math.floor(maxPixels / height);
+      else height = Math.floor(maxPixels / width);
+    }
     const rgba = new Uint16Array(width * height * 4);
     const tiles = selectRawTiles(this.manifest, viewport);
     for (const tile of tiles) {

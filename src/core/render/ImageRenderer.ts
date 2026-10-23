@@ -210,6 +210,11 @@ export class ImageRenderer {
       if (generation !== this.rawGeneration || this.gl !== gl) { bitmap.close(); return; }
       this.setBitmapInput(bitmap);
     } else {
+      // A legacy frame may have rendered during the awaited tile read. Return
+      // its latest output using the old size/format before adopting float state.
+      if (this.currentTexture && this.currentTexture !== this.inputTexture) {
+        releaseTarget(this.context, this.currentTexture, this.outW, this.outH);
+      }
       if (this.inputTexture) gl.deleteTexture(this.inputTexture);
       this.inputBitmap?.close(); this.inputBitmap = null; this.inputSourceCanvas = null;
       this.rawFrame = frame; this.inputTexture = frame.texture; this.currentTexture = null;
