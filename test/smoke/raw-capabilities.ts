@@ -2,11 +2,21 @@ import assert from 'node:assert/strict';
 import { chooseRawRenderMode, detectRenderCapabilities } from '../../src/core/render/gpuCapabilities';
 import { detectFloatRenderTarget } from '../../src/core/render/gpuUtils';
 
-function fakeGL(options: { extension?: boolean; maxTextureSize?: number; failAllocation?: boolean } = {}) {
+function fakeGL(options: {
+  extension?: boolean;
+  maxTextureSize?: number;
+  failAllocation?: boolean;
+  maxSuccessfulAllocationSide?: number;
+  initialError?: number;
+} = {}) {
   let textures = 0;
   let framebufferChecks = 0;
   let allocatedWidth = 0;
+  let pendingError = options.initialError ?? 0;
+  const allocationFails = () => options.failAllocation && allocatedWidth > 1 ||
+    options.maxSuccessfulAllocationSide !== undefined && allocatedWidth > options.maxSuccessfulAllocationSide;
   const gl = {
+    canvas: new EventTarget(),
     MAX_TEXTURE_SIZE: 0x0d33,
     TEXTURE_2D: 0x0de1,
     TEXTURE_BINDING_2D: 0x8069,
@@ -35,15 +45,18 @@ function fakeGL(options: { extension?: boolean; maxTextureSize?: number; failAll
     bindFramebuffer() {},
     texImage2D(_target: number, _level: number, _format: number, width: number) {
       allocatedWidth = width;
+      if (allocationFails()) pendingError = this.OUT_OF_MEMORY;
     },
     texParameteri() {},
     framebufferTexture2D() {},
     checkFramebufferStatus() {
       framebufferChecks += 1;
-      return options.failAllocation && allocatedWidth > 1 ? 0 : this.FRAMEBUFFER_COMPLETE;
+      return allocationFails() ? 0 : this.FRAMEBUFFER_COMPLETE;
     },
     getError() {
-      return options.failAllocation && allocatedWidth > 1 ? this.OUT_OF_MEMORY : this.NO_ERROR;
+      const error = pendingError;
+      pendingError = this.NO_ERROR;
+      return error;
     },
     deleteFramebuffer() {},
     deleteTexture() {},
@@ -83,6 +96,39 @@ const enough = { maxBytes: 16 * 1024 * 1024, tileSize: 64 };
   const decision = chooseRawRenderMode(capabilities, { width: 64, height: 64 }, enough);
   assert.equal(decision.mode, 'rgba8-fallback', 'failed allocation probe never selects float');
   assert.equal(decision.reason, 'float-allocation-failed');
+}
+
+{
+  const fake = fakeGL({ maxSuccessfulAllocationSide: 512 });
+  const capabilities = detectRenderCapabilities(fake.gl);
+  assert.equal(capabilities.allocationBudgetBytes, 512 * 512 * 8,
+    'a failed large probe must not poison the successful smaller allocation');
+  assert.equal(capabilities.floatFailureReason, 'none');
+}
+
+{
+  const capabilities = detectRenderCapabilities(fakeGL({ initialError: 0x0502 }).gl);
+  assert.equal(capabilities.floatFailureReason, 'none', 'probe ignores errors left by earlier GL callers');
+}
+
+{
+  const options = { maxTextureSize: 1024 };
+  const fake = fakeGL(options);
+  const initial = detectRenderCapabilities(fake.gl);
+  const restored: Array<ReturnType<typeof detectRenderCapabilities>> = [];
+  fake.gl.canvas.addEventListener('webglcontextrestored', () => restored.push(detectRenderCapabilities(fake.gl)));
+
+  options.maxTextureSize = 512;
+  fake.gl.canvas.dispatchEvent(new Event('webglcontextlost'));
+  fake.gl.canvas.dispatchEvent(new Event('webglcontextrestored'));
+  assert.notEqual(restored[0], initial, 'first restore must probe a fresh report');
+  assert.equal(restored[0].maxTextureSize, 512);
+
+  options.maxTextureSize = 256;
+  fake.gl.canvas.dispatchEvent(new Event('webglcontextlost'));
+  fake.gl.canvas.dispatchEvent(new Event('webglcontextrestored'));
+  assert.notEqual(restored[1], restored[0], 'second restore must probe before the renderer reads');
+  assert.equal(restored[1].maxTextureSize, 256);
 }
 
 {

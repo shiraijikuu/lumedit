@@ -39,28 +39,41 @@ const MIN_PROBE_SIDE = 64;
 const DEFAULT_TILE_SIZE = 256;
 const reports = new WeakMap<WebGL2RenderingContext, RenderCapabilities>();
 
+/** Consume every error flag so a failed candidate cannot poison the next one. */
+function drainErrors(gl: WebGL2RenderingContext): boolean {
+  let hadError = false;
+  while (gl.getError() !== gl.NO_ERROR) hadError = true;
+  return hadError;
+}
+
 function probeFloatTarget(gl: WebGL2RenderingContext, side: number): boolean {
+  drainErrors(gl);
   const previousTexture = gl.getParameter(gl.TEXTURE_BINDING_2D) as WebGLTexture | null;
   const previousFramebuffer = gl.getParameter(gl.FRAMEBUFFER_BINDING) as WebGLFramebuffer | null;
   const texture = gl.createTexture();
   const framebuffer = gl.createFramebuffer();
+  let complete = false;
+  let hadError = false;
   try {
-    if (!texture || !framebuffer) return false;
-    gl.bindTexture(gl.TEXTURE_2D, texture);
-    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA16F, side, side, 0, gl.RGBA, gl.HALF_FLOAT, null);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
-    gl.bindFramebuffer(gl.FRAMEBUFFER, framebuffer);
-    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, texture, 0);
-    return gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE && gl.getError() === gl.NO_ERROR;
+    if (texture && framebuffer) {
+      gl.bindTexture(gl.TEXTURE_2D, texture);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA16F, side, side, 0, gl.RGBA, gl.HALF_FLOAT, null);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, framebuffer);
+      gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, texture, 0);
+      complete = gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE;
+    }
   } catch {
-    return false;
+    complete = false;
   } finally {
     gl.bindFramebuffer(gl.FRAMEBUFFER, previousFramebuffer);
     gl.bindTexture(gl.TEXTURE_2D, previousTexture);
     if (framebuffer) gl.deleteFramebuffer(framebuffer);
     if (texture) gl.deleteTexture(texture);
+    hadError = drainErrors(gl);
   }
+  return complete && !hadError;
 }
 
 /** Probe at most five bounded sizes; the result is a verified allocation, never a VRAM estimate. */
@@ -95,8 +108,8 @@ export function detectRenderCapabilities(gl: WebGL2RenderingContext): RenderCapa
 
   const report = Object.freeze({ maxTextureSize, floatRenderable, allocationBudgetBytes, floatFailureReason });
   reports.set(gl, report);
-  // A restored WebGL context retains its JS identity but loses its old capability result.
-  gl.canvas?.addEventListener?.('webglcontextrestored', () => reports.delete(gl), { once: true });
+  // Invalidate on loss, before any restore listener can read a stale report.
+  gl.canvas?.addEventListener?.('webglcontextlost', () => reports.delete(gl), { once: true });
   return report;
 }
 
