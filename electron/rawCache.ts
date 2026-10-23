@@ -171,7 +171,7 @@ export class RawCacheService {
       }
       await fs.mkdir(staging, { recursive: true });
       await fs.mkdir(path.join(this.root, 'entries'), { recursive: true });
-      await this.evict(quota);
+      await this.reserveCapacity(0, quota);
       this.quotaBytes = quota;
       this.initialized = this.enabled = true;
     });
@@ -205,12 +205,10 @@ export class RawCacheService {
         throw new Error('invalid RAW tile byte length');
       }
       if (!/^[a-f0-9]{64}$/.test(descriptor.sha256) || checksum(bytes) !== descriptor.sha256) throw new Error('RAW tile checksum mismatch');
-      let stagingBytes = 0;
-      for (const tiles of this.staged.values()) for (const tile of tiles.values()) stagingBytes += tile.byteLength;
-      if (stagingBytes + bytes.byteLength > this.quotaBytes) throw new Error('RAW staging exceeds cache quota');
       if (this.staged.get(id)!.size >= 2048) throw new Error('RAW staging tile budget exceeded');
       const disk = await fs.statfs(this.root);
       if (disk.bavail * disk.bsize - bytes.byteLength < (this.options.minFreeBytes ?? 64 * 1024 * 1024)) throw new Error('insufficient RAW cache disk space');
+      await this.reserveCapacity(bytes.byteLength);
       await durableWrite(path.join(dir, `${descriptor.id}.bin`), bytes);
       this.staged.get(id)!.set(descriptor.id, { ...descriptor });
     });
@@ -231,13 +229,12 @@ export class RawCacheService {
       }
       const json = JSON.stringify(manifest);
       if (Buffer.byteLength(json) > MAX_MANIFEST_BYTES) throw new Error('RAW manifest size exceeded');
+      const lastUsed = String((this.options.now ?? Date.now)()).padStart(20, '0');
+      await this.reserveCapacity(Buffer.byteLength(json) + Buffer.byteLength(lastUsed));
       await durableWrite(path.join(dir, 'manifest.tmp'), json);
       await fs.rename(path.join(dir, 'manifest.tmp'), path.join(dir, 'manifest.json'));
-      await durableWrite(path.join(dir, 'last-used'), String((this.options.now ?? Date.now)()).padStart(20, '0'));
+      await durableWrite(path.join(dir, 'last-used'), lastUsed);
       await syncDirectory(dir);
-      const bytes = await this.directoryBytes(dir);
-      if (bytes > this.quotaBytes) throw new Error('RAW entry exceeds cache quota');
-      await this.evict(this.quotaBytes - bytes);
       await noLinks(path.join(this.root, 'entries'));
       await fs.rename(dir, path.join(this.root, 'entries', id)); // sole publication point
       this.staged.delete(id);
@@ -321,11 +318,17 @@ export class RawCacheService {
     }
     return result;
   }
+  private async reserveCapacity(additionalBytes: number, quotaBytes = this.quotaBytes): Promise<{ removed: string[]; reclaimedBytes: number }> {
+    // Live staging is never an eviction candidate, including partial files from a failed write.
+    const stagingBytes = await this.directoryBytes(path.join(this.root, 'staging'));
+    if (stagingBytes + additionalBytes > quotaBytes) throw new Error('RAW staging exceeds cache quota');
+    return this.evict(quotaBytes - stagingBytes - additionalBytes);
+  }
   enforceQuota(quotaBytes?: number): Promise<{ removed: string[]; reclaimedBytes: number }> {
     return this.serial(async () => {
       await this.ready();
       const limit = quotaBytes === undefined ? this.quotaBytes : positiveBytes(quotaBytes);
-      const result = await this.evict(limit);
+      const result = await this.reserveCapacity(0, limit);
       this.quotaBytes = limit;
       return result;
     });

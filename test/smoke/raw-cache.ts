@@ -86,6 +86,61 @@ async function main(): Promise<void> {
         await assert.rejects(() => service.cancelEntry(id), /ID/i);
       }
     });
+    await check('combined committed and staging usage stays within 1 MiB throughout a second decode', async () => {
+      const quota = new RawCacheService({ cacheDir: path.join(tmp, 'combined-quota'), inspectVolume: async () => 'fixed' });
+      await quota.configure({ enabled: true, quotaBytes: 1048576 });
+      const data = Buffer.alloc(393216); // 256 * 256 * 3 binary16 channels
+      const tiles = [0, 1].map((x): RawTileDescriptor => ({ id: `tile${x}`, x, y: 0,
+        width: 256, height: 256, byteLength: 393216, sha256: createHash('sha256').update(data).digest('hex') }));
+      const withinQuota = async (): Promise<void> => {
+        const usage = await quota.usage();
+        assert.ok(usage.committedBytes + usage.stagingBytes <= 1048576,
+          `combined usage exceeds quota: ${usage.committedBytes + usage.stagingBytes}`);
+      };
+      for (let decode = 0; decode < 2; decode++) {
+        const id = await quota.createEntry();
+        for (const descriptor of tiles) {
+          await quota.writeTile(id, descriptor, data);
+          await withinQuota();
+        }
+        await quota.commitManifest(id, { ...manifest(id), width: 512, height: 256, tiles });
+        await withinQuota();
+      }
+      assert.equal((await quota.usage()).entries, 1);
+      await quota.purge();
+    });
+    await check('quota reductions reserve live staging and reject limits below it without discarding work', async () => {
+      const quota = new RawCacheService({ cacheDir: path.join(tmp, 'reduce-quota'), inspectVolume: async () => 'fixed' });
+      await quota.configure({ enabled: true, quotaBytes: 10000 });
+      const id = await quota.createEntry();
+      await quota.writeTile(id, tile, payload);
+      await quota.commitManifest(id, manifest(id));
+      const committedBytes = (await quota.usage()).committedBytes;
+      const pending = await quota.createEntry();
+      await quota.writeTile(pending, tile, payload);
+      const result = await quota.enforceQuota(committedBytes);
+      assert.deepEqual(result.removed, [id]);
+      const reduced = await quota.usage();
+      assert.ok(reduced.committedBytes + reduced.stagingBytes <= reduced.quotaBytes);
+      await assert.rejects(() => quota.enforceQuota(5), /quota/i);
+      await assert.rejects(() => quota.configure({ enabled: true, quotaBytes: 5 }), /quota/i);
+      assert.equal((await quota.usage()).quotaBytes, committedBytes);
+      assert.equal((await quota.usage()).stagingBytes, 6);
+      await quota.cancelEntry(pending);
+      await quota.purge();
+    });
+    await check('manifest metadata is reserved before being added to staging alongside other jobs', async () => {
+      const quota = new RawCacheService({ cacheDir: path.join(tmp, 'metadata-quota'), inspectVolume: async () => 'fixed' });
+      await quota.configure({ enabled: true, quotaBytes: 12 });
+      const a = await quota.createEntry();
+      const b = await quota.createEntry();
+      await quota.writeTile(a, tile, payload);
+      await quota.writeTile(b, tile, payload);
+      await assert.rejects(() => quota.commitManifest(a, manifest(a)), /quota/i);
+      assert.equal((await quota.usage()).stagingBytes, 12);
+      assert.deepEqual(await fs.readdir(path.join(tmp, 'metadata-quota', 'raw-v1', 'staging', a)), ['tile0.bin']);
+      await quota.purge();
+    });
     await check('quota evicts least recently used committed entries and leaves staging and siblings alone', async () => {
       const a = await add();
       const b = await add();
@@ -95,7 +150,7 @@ async function main(): Promise<void> {
       await fs.writeFile(path.join(cacheDir, 'other-cache.txt'), 'keep');
       await service.readTile(a, tile.id); // b is now oldest
       const bytes = (await service.usage()).committedBytes;
-      const result = await service.enforceQuota(Math.floor(bytes * 2 / 3));
+      const result = await service.enforceQuota(Math.floor(bytes * 2 / 3) + 6);
       assert.deepEqual(result.removed, [b]);
       await assert.rejects(() => service.readTile(b, tile.id), /committed|ENOENT/i);
       assert.deepEqual(await service.readTile(a, tile.id), payload);
