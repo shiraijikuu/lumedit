@@ -7,6 +7,7 @@ import fs from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
 import { createFileAccessPolicy } from './fileAccess';
 import { mt, mtf, setMainLocale } from './i18n';
+import { RawCacheService, type RawCacheConfiguration } from './rawCache';
 
 // ---------------- 文件访问授权（渲染层只能读写用户手势授权过的位置） ----------------
 const fileAccess = createFileAccessPolicy();
@@ -265,7 +266,38 @@ function imageFilters(): Electron.FileFilter[] {
   ];
 }
 
+// A lazy service has no disk side effects; configure(enabled:true, quotaBytes) is the opt-in gate.
+let rawCacheService: RawCacheService | undefined;
+function rawCache(): RawCacheService {
+  return rawCacheService ??= new RawCacheService({
+    cacheDir: D().cacheDir(),
+    forbiddenRoots: [process.resourcesPath, app.getAppPath()],
+  });
+}
+function registerRawCacheIpc(): void {
+  // Only the editor can configure/read this main-owned namespace; no IPC accepts cache paths.
+  const request = async <T>(event: Electron.IpcMainInvokeEvent, work: (cache: RawCacheService) => Promise<T>): Promise<T> => {
+    if (event.sender.id !== mainWindow?.webContents.id) throw new Error('RAW_CACHE_UNAUTHORIZED');
+    try { return await work(rawCache()); } catch (error) {
+      // Native filesystem errors contain absolute paths; never send those to the renderer.
+      const message = (error as Error).message;
+      const reason = /checksum/i.test(message) ? 'CORRUPT' : /disabled|not configured/i.test(message) ? 'DISABLED'
+        : /space|quota/i.test(message) ? 'CAPACITY' : 'UNAVAILABLE';
+      throw new Error(`RAW_CACHE_${reason}`);
+    }
+  };
+  ipcMain.handle('rawCache:configure', (event, config: RawCacheConfiguration) => request(event, async (cache) => {
+    await cache.configure(config);
+    return cache.usage();
+  }));
+  ipcMain.handle('rawCache:usage', (event) => request(event, (cache) => cache.usage()));
+  ipcMain.handle('rawCache:purge', (event) => request(event, (cache) => cache.purge()));
+  ipcMain.handle('rawCache:readTile', (event, entryId: string, tileId: string) =>
+    request(event, (cache) => cache.readTile(entryId, tileId)));
+}
+
 function registerIpc(): void {
+  registerRawCacheIpc();
   ipcMain.handle('dialog:openImages', async (_e, multi: boolean) => {
     const r = await dialog.showOpenDialog(mainWindow!, {
       properties: multi ? ['openFile', 'multiSelections'] : ['openFile'],
