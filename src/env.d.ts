@@ -1,4 +1,5 @@
 /// <reference types="vite/client" />
+import type { RawHighBitDepthRequest, RawHighBitDepthResponse } from './core/raw/rawDecodeTypes';
 
 export {};
 
@@ -61,6 +62,10 @@ export interface UpdaterEvent {
 
 // preload 暴露的安全 IPC 桥（contextBridge）
 export interface LumeditAPI {
+  decodeRawHighBitDepth: (jobId: string, request: RawHighBitDepthRequest) => Promise<RawHighBitDepthResponse>;
+  cancelRawHighBitDepth: (jobId: string) => Promise<boolean>;
+  readRawTile: (entryId: string, tileId: string) => Promise<Uint8Array>;
+  onRawHighBitDepthProgress: (cb: (value: { jobId: string; phase: string; ratio: number }) => void) => () => void;
   openImages: (multi: boolean) => Promise<OpenImageResult[] | null>;
   /** 拖拽 File → 真实绝对路径（Electron 33 webUtils） */
   getPathForFile: (file: File) => string;

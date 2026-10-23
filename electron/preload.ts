@@ -1,7 +1,18 @@
 // 安全 IPC 桥：contextIsolation 下只暴露白名单方法
 import { contextBridge, ipcRenderer, webUtils } from 'electron';
+import type { RawHighBitDepthRequest, RawHighBitDepthResponse } from '../src/core/raw/rawDecodeTypes';
 
 const api = {
+  decodeRawHighBitDepth: (jobId: string, request: RawHighBitDepthRequest): Promise<RawHighBitDepthResponse> =>
+    ipcRenderer.invoke('raw:decodeHighBitDepth', jobId, request),
+  cancelRawHighBitDepth: (jobId: string): Promise<boolean> => ipcRenderer.invoke('raw:cancelHighBitDepth', jobId),
+  readRawTile: (entryId: string, tileId: string): Promise<Uint8Array> =>
+    ipcRenderer.invoke('rawCache:readTile', entryId, tileId),
+  onRawHighBitDepthProgress: (cb: (value: { jobId: string; phase: string; ratio: number }) => void) => {
+    const handler = (_event: unknown, value: Parameters<typeof cb>[0]) => cb(value);
+    ipcRenderer.on('raw:highBitDepthProgress', handler);
+    return () => ipcRenderer.removeListener('raw:highBitDepthProgress', handler);
+  },
   // 文件
   openImages: (multi: boolean) => ipcRenderer.invoke('dialog:openImages', multi),
   // Electron 33 拖拽 File 不再带 path，必须经 webUtils 取真实绝对路径（拖入 RAW/图片用于最近打开、会话恢复与路径引用）

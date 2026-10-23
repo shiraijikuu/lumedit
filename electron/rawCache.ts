@@ -213,7 +213,7 @@ export class RawCacheService {
       this.staged.get(id)!.set(descriptor.id, { ...descriptor });
     });
   }
-  commitManifest(id: string, input: unknown): Promise<RawSourceManifest> {
+  commitManifest(id: string, input: unknown, signal?: AbortSignal): Promise<RawSourceManifest> {
     return this.serial(async () => {
       const dir = await this.stagingPath(id);
       const manifest = validateRawManifest(JSON.parse(JSON.stringify(input)));
@@ -236,6 +236,9 @@ export class RawCacheService {
       await durableWrite(path.join(dir, 'last-used'), lastUsed);
       await syncDirectory(dir);
       await noLinks(path.join(this.root, 'entries'));
+      // Cancellation remains effective until atomic publication. A decode that
+      // is aborted during manifest fsync must not leave a committed source.
+      if (signal?.aborted) throw new Error('RAW decode cancelled');
       await fs.rename(dir, path.join(this.root, 'entries', id)); // sole publication point
       this.staged.delete(id);
       await syncDirectory(path.join(this.root, 'entries'));

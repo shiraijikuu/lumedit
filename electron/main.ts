@@ -8,6 +8,9 @@ import { randomUUID } from 'node:crypto';
 import { createFileAccessPolicy } from './fileAccess';
 import { mt, mtf, setMainLocale } from './i18n';
 import { RawCacheService, type RawCacheConfiguration } from './rawCache';
+import { utilityProcess as rawUtilityProcess } from 'electron';
+import { decodeRawHighBitDepth } from './rawHighBitDepth';
+import type { RawHighBitDepthRequest } from '../src/core/raw/rawDecodeTypes';
 
 // ---------------- 文件访问授权（渲染层只能读写用户手势授权过的位置） ----------------
 const fileAccess = createFileAccessPolicy();
@@ -275,6 +278,47 @@ function rawCache(): RawCacheService {
   });
 }
 function registerRawCacheIpc(): void {
+  const decodeJobs = new Map<string, AbortController>();
+  const editor = (event: Electron.IpcMainInvokeEvent): boolean =>
+    event.sender.id === mainWindow?.webContents.id;
+  ipcMain.handle('raw:decodeHighBitDepth', async (event, jobId: string, input: RawHighBitDepthRequest) => {
+    if (!editor(event)) return { ok: false, error: 'RAW_DECODE_UNAUTHORIZED' };
+    if (typeof jobId !== 'string' || !/^[A-Za-z0-9_-]{1,64}$/.test(jobId) ||
+        !input || input.enabled !== true || typeof input.rawPath !== 'string' ||
+        !fileAccess.isReadAllowed(input.rawPath) || decodeJobs.size > 0)
+      return { ok: false, error: 'RAW_DECODE_INVALID_REQUEST' };
+    const controller = new AbortController();
+    decodeJobs.set(jobId, controller);
+    const destroyed = (): void => controller.abort();
+    event.sender.once('destroyed', destroyed);
+    try {
+      const result = await decodeRawHighBitDepth(input, {
+        cache: rawCache(), signal: controller.signal,
+        librawDir: app.isPackaged ? path.join(process.resourcesPath, 'libraw') : path.join(process.cwd(), 'build', 'libraw'),
+        createWorker: () => rawUtilityProcess.fork(path.join(__dirname, 'rawWorker.cjs'), [], {
+          stdio: ['ignore', 'ignore', 'ignore'], serviceName: 'lumedit-raw-neutral',
+        }),
+        onProgress: (phase, ratio) => {
+          if (!event.sender.isDestroyed()) event.sender.send('raw:highBitDepthProgress', { jobId, phase, ratio });
+        },
+      });
+      return { ok: true, ...result };
+    } catch (error) {
+      const message = (error as Error).message;
+      return { ok: false, error: /cancel/i.test(message) ? 'RAW_DECODE_CANCELLED'
+        : /disabled|configured/i.test(message) ? 'RAW_CACHE_DISABLED'
+        : /quota|space/i.test(message) ? 'RAW_CACHE_CAPACITY' : 'RAW_DECODE_UNAVAILABLE' };
+    } finally {
+      event.sender.removeListener('destroyed', destroyed);
+      decodeJobs.delete(jobId);
+    }
+  });
+  ipcMain.handle('raw:cancelHighBitDepth', (event, jobId: string) => {
+    if (!editor(event)) return false;
+    const job = decodeJobs.get(jobId);
+    job?.abort();
+    return !!job;
+  });
   // Only the editor can configure/read this main-owned namespace; no IPC accepts cache paths.
   const request = async <T>(event: Electron.IpcMainInvokeEvent, work: (cache: RawCacheService) => Promise<T>): Promise<T> => {
     if (event.sender.id !== mainWindow?.webContents.id) throw new Error('RAW_CACHE_UNAUTHORIZED');
