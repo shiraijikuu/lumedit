@@ -1,12 +1,12 @@
 # LumEdit 项目总结
 
-更新日期：2026-10-25（Asia/Shanghai；`lumedittest` 隔离工作树）
+更新日期：2026-10-25（Asia/Shanghai；主树 `E:\codex\lumedit`）
 
 ## 当前目标
 
 维护一套同源码、双档发布的 Windows 本地照片编辑器：公开基础档保持 `0.6.0`，自用 AI 档保持 `0.6.5`，通过递增 build 号发布同版本修复包。
 
-当前隔离分支已完成非破坏性 RAW 开发窗口的入口、原子确认、工程重开、返回开发与默认缓存闭环。高位深仍由用户主动开启；本轮已生成 Basic `0.6.0 build 29` / AI `0.6.5 build 30` 本地测试包，未正式发布、未上传 AI。
+主树已接入非破坏性 RAW 开发窗口的入口、原子确认、工程重开、返回开发与默认缓存闭环。高位深仍由用户主动开启；本轮已生成 Basic `0.6.0 build 29` / AI `0.6.5 build 30` 本地测试包，未正式发布、未上传 AI。
 
 ## 主要结构
 
@@ -19,7 +19,7 @@
 
 ## 关键决策
 
-- 语义版本固定为 Basic `0.6.0` / AI `0.6.5`，本隔离树当前测试构建为 Basic build 29 / AI build 30；只递增 build，不恢复 `0.6.2` / `0.6.7` 旧版本线。主树 `E:\codex\lumedit` 未由本轮覆盖。
+- 语义版本固定为 Basic `0.6.0` / AI `0.6.5`，当前测试构建为 Basic build 29 / AI build 30；只递增 build，不恢复 `0.6.2` / `0.6.7` 旧版本线。
 - `0.6.1`、`0.6.2` 属内部版本，不修改其兼容或更新判断。
 - `dist` / `publish` 共用 `scripts/tier-meta.mjs`，默认公开档为 Basic；AI 档只允许本地构建，发布脚本会明确拒绝上传。
 - 完整参数恢复统一经过 `ensureEditParams` 与深克隆，避免撤销、工程或启动会话遗漏新参数组。
@@ -43,7 +43,7 @@
 - 该批性能改动已通过类型检查和 AI 渲染 smoke（401 项）；当时未打包，现已包含在 2026-10-25 的 `build 26` / `build 27` 两档包里。
 - 高位深 RAW 采用 B 路线；Task 1–7 已建立 versioned binary16 linear Rec.2020/D65 manifest、受管派生缓存、LibRaw 中性解码、浮点预览、PNG16 共享来源导出与显式同意工作流。各任务的专项验证见 `.superpowers/sdd/2026-10-23-high-bit-depth-raw-foundation/` 报告；整合仍依赖用户未提交基线接线，任务提交不是独立可打包快照。
 - Task 8 新增严格性能门禁及可复现本地采集器。`raw-bench.test.mjs` 与 typecheck 本轮通过；缺 telemetry / budget 的命令和输入本地 SwiftShader JSON 的命令均按设计 exit 1。本机三轮真实缓存 / 中性 CPU PNG16 / 合成 DNG LibRaw 及 SwiftShader 数据存于 `docs/benchmarks/raw-local-2026-10-24.json`，不表示真实硬件验收通过。
-- 本轮 `smoke:matrix` 的 Node 265 项、editor、MCP、worker-readiness 通过后在缺 Basic 发布资产处失败；`dist:check` 缺 `app.asar`。之后独立 RAW / Basic / GLSL 补跑批次被中止，没有可采信的完成结果；未宣称完整 matrix 通过。
+- 2026-10-25 主树替换后重新执行完整 `smoke:matrix`：Node 265 项、GLSL 24 项、AI 401 项、Basic 405 项均通过，0 失败；RAW 的真实 LibRaw、中文路径、binary16 高位深交接与窗口路由也通过。开发态仅有既有 CSP、WebGL `readPixels` 性能提示。
 - `docs/raw-foundation-readiness.md` 维护支持 / 备援 / 阻止矩阵及发布阻塞项。CPU16 备援仅支持中性参数，AI / 水印 / 位图叠加 / 非 PNG16 等需明确兼容选择；浮点 atlas 预览为有界采样。
 - 2026-10-25 02:23 / 02:26 两档最终重打完成。`E:\lumedit-dist\basic\LumEdit-0.6.0-setup.exe` 为 831,593,374 bytes，`E:\lumedit-dist\ai\LumEdit-0.6.5-setup.exe` 为 2,170,989,759 bytes；免安装版位于各档 `win-unpacked\LumEdit.exe`。两档未签名，Windows 可能显示 SmartScreen。
 - 高位深缓存默认可用，不要求先选位置、填配额或确认；内置根改为 `DataDirManager.getRoot()/raw`，最终目录为 `raw/raw-v1`。默认配额 8 GB、AHD 高质量、可调 1–200 GB；只有 `changeRawCacheLocation` 主动改位置时才使用一次性 token 与原生选择器。
@@ -66,7 +66,7 @@
 - 当前 RAW 弹窗是来源选择、兼容预览与高位深解码入口，不是 Photoshop Camera Raw 那种完整参数编辑器；完整 ACR 式 RAW 调整界面仍未实现。
 - RAW 工程遇到 stale 或缺失 manifest 时能显示内嵌预览并由「返回 RAW 调整」进入草稿窗口，但仍需要用户主动执行重新定位；MCP 的 `image.open` 仍是唯一绕过交互窗口的自动化入口。
 - 打开 RAW 不再自动在后台解拜耳全分辨率：`confirmRawDraft` 走 `loadImageObject({ keepRawDevelopment: true })`，该分支按设计跳过 `upgradeRawToFull`，否则会与紧随的 adopt 预热抢同一份缓存。后果是 RAW 面板的「打开 RAW 时自动载入原片」开关对打开路径不再生效，全分辨率改由开发窗口里的高位深开关决定。RAW 面板与几何面板里的手动「载入原片」按钮仍可用。这条是设计取舍，不是 bug，但属于用户可感知的行为差异，已写进 README 与 release-notes。
-- 工作区包含本轮开始前已有的大量未提交改动，本轮没有替用户提交或发布到 GitHub。
+- 主树替换前的已跟踪改动与会冲突的未跟踪文件分别保存在 `pre-lumedittest-main-tracked-2026-10-25`、`pre-lumedittest-main-untracked-2026-10-25` 两份 Git stash 中；本地模型、LibRaw、`.workbuddy-ai` 与非冲突辅助文件未移动。未发布到 GitHub。
 - 缓存类失败在界面上仍不区分原因：主进程 `rawCache` 的 `request` 包装会把所有异常压成 `RAW_CACHE_UNAVAILABLE` / `RAW_CACHE_CAPACITY` 这几个笼统代码。2026-10-25 加了一条只写主进程控制台的原始错误日志（路径仍不外传），界面侧的区分还没做。
 - `inspectRawCacheVolume` 靠 PowerShell 查驱动器类型，查不到就返回 `unknown` 并拒绝启用缓存。这是安全上的 fail closed，但 PowerShell 调用失败时会表现成「缓存不可用」，属于待改进的健壮性边界。
 - 尚无命名目标硬件档位、真实相机尺寸性能预算、进程树 RAM / 驱动 VRAM 峰值或完整应用端到端时序。系统 temp PPM 的选定卷预算与异常退出恢复、全密度区域叠加和完整 CDP UI 验收仍为发布阻塞项。
@@ -75,7 +75,7 @@
 
 - 本轮 RAW 窗口整合与双档测试包已完成。下一步若继续，优先改善 stale 工程的重新定位引导，以及把 `RAW_CACHE_CAPACITY` 呈现为带清理入口的可恢复错误。
 - 尚未完成的能力：工程重开遇到 stale 或缺失 manifest 时把用户直接带进重新定位流程（草稿窗口已有 relocate 动作，但 recover 状态没有可信 locator 作为起点）；Electron 实机 UI 验收；把 `RAW_CACHE_CAPACITY` 呈现为带清理入口的可恢复错误。
-- 当前测试包是 Basic `0.6.0 build 29` / AI `0.6.5 build 30`。内容比较显示测试树在提交历史上比主树多 18 个提交，主树独有项只有旧 release/test 生成物；它可作为主树继任候选，但两树均有大量未提交改动，替换前仍需先做可恢复快照/提交。
+- 当前测试包是 Basic `0.6.0 build 29` / AI `0.6.5 build 30`。主树已从 `0af0a06` 快进到整合提交 `e00d66c`；`lumedittest` 工作树暂时保留为核对备份，不再是待替换候选。
 - 已安装旧包的用户要拿到本轮修复，必须安装 build 29 / 30 测试包，旧包不会自动获得。
 - 如要公开发布，先决定是否配置 Windows 代码签名，再使用 Basic 档发布流程上传 `release/basic/` 资产；AI 档没有上传入口。
 - AI 档含 redistribution 为 pending/blocked 的自用模型，不应作为公开发行包上传。
