@@ -2,6 +2,7 @@ import { createApp, nextTick } from 'vue';
 import { createPinia, setActivePinia } from 'pinia';
 import Controls from '../../src/components/panels/RawHighBitDepthControls.vue';
 import { useEditorStore } from '../../src/stores/editor';
+import { t } from '../../src/i18n';
 
 async function main() {
   const check = (v: unknown, text: string) => { if (!v) throw new Error(text); };
@@ -49,9 +50,32 @@ async function main() {
   resolveDecode?.({ ok: false, error: 'RAW_DECODE_CANCELLED' });
   for (let i = 0; i < 8; i++) await nextTick();
   check(!store.rawHigh.enabled && store.rawHigh.status === 'disabled', 'stop wins over pending decode');
+  await click('raw-high-enable'); await click('raw-cache-confirm');
+  resolveDecode?.({ ok: true, preview: { png: new ArrayBuffer(0), width: 1, height: 1 }, source: {
+    state: 'ready', decode: {}, manifest: {
+      version: 1, cacheEntryId: 'ready1', width: 1, height: 1, tileSize: 256,
+      workingSpace: 'linear-rec2020-d65', pixelFormat: 'rgb16le',
+      tiles: [{ id: 'tile1', x: 0, y: 0, width: 1, height: 1, byteLength: 6, sha256: 'a'.repeat(64) }],
+    },
+  } });
+  for (let i = 0; i < 8; i++) await nextTick();
+  for (const [mode, renderReason] of [
+    ['rgba16f', 'float-ready'], ['tiled-rgba16f', 'texture-size-exceeded'],
+    ['tiled-rgba16f', 'allocation-budget-exceeded'], ['tiled-rgba16f', 'memory-budget-exceeded'],
+  ]) {
+    store.reportRawRender(mode, renderReason); await nextTick();
+    const explanation = document.querySelector('[data-testid="raw-high-reason"]')?.textContent ?? '';
+    check(store.rawHigh.status === 'ready', `${mode} keeps a ready source`);
+    check(!explanation.includes(t('raw.highFallback')), `${mode}/${renderReason} must not claim unavailable fallback`);
+    check(explanation.includes(t(mode === 'tiled-rgba16f' ? 'raw.highAtlasHint' : 'raw.highStateReady')),
+      `${mode}/${renderReason} shows successful status-specific explanation`);
+  }
+  store.reportRawRender('rgba8-fallback', 'float-extension-missing'); await nextTick();
+  check(document.querySelector('[data-testid="raw-high-reason"]')?.textContent?.includes(t('raw.highFallback')),
+    'actual compatibility rendering explains unavailable high-bit-depth preview');
   await click('raw-cache-purge');
   check(purged === 1 && document.querySelector('[data-testid="raw-cache-reclaimed"]')?.textContent?.includes('5.0 MiB'), 'purge displays actual reclaimed bytes');
   store.previewBitmap = null; store.imagePath = null; app.unmount(); preview.close();
-  console.log('RAW_WORKFLOW_UI_PASS actual Vue controls, confirmation, denial, capacity, progress, stop, purge');
+  console.log('RAW_WORKFLOW_UI_PASS actual Vue controls, confirmation, denial, capacity, progress, stop, successful float/tiled status, fallback, purge');
 }
 main().then(() => { document.title = 'RAW_WORKFLOW_UI_PASS'; }).catch(e => { console.error(e.stack || e); document.title = 'RAW_WORKFLOW_UI_FAIL'; });

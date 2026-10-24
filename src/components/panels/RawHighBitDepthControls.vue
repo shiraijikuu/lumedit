@@ -4,7 +4,7 @@
     <p data-testid="raw-high-status">{{ t(`raw.highState${state.status.charAt(0).toUpperCase()}${state.status.slice(1)}`) }}</p>
     <p v-if="state.renderMode" class="hint">{{ state.renderMode }} · {{ t('raw.highAtlasHint') }}</p>
     <p v-if="state.location" class="location">{{ state.location }}</p>
-    <p v-if="reason" class="reason" data-testid="raw-high-reason">{{ reason }}</p>
+    <p v-if="reason" :class="state.status === 'ready' ? 'hint' : 'reason'" data-testid="raw-high-reason">{{ reason }}</p>
     <p v-if="error" class="reason">{{ error }}</p>
     <div v-if="state.status === 'preparing'">
       <progress :value="state.progress" max="1"></progress>
@@ -46,6 +46,8 @@ const validQuota = computed(() => Number.isSafeInteger(quotaMiB.value) && quotaM
 const reason = computed(() => {
   const code = state.reason || store.params.raw?.fallbackReason;
   if (!code) return '';
+  if (state.status === 'ready') return `${t(state.renderMode === 'tiled-rgba16f'
+    ? 'raw.highAtlasHint' : 'raw.highStateReady')} (${code})`;
   if (code === 'RAW_CACHE_CAPACITY') return t('raw.highCapacity');
   if (code === 'RAW_CACHE_CONFIRMATION_REQUIRED') return t('raw.highNeedsConfirmation');
   return `${t('raw.highFallback')} (${code})`;
