@@ -1,6 +1,6 @@
 import { reactive } from 'vue';
 import { defineStore } from 'pinia';
-import type { RawDevelopedSource, RawDevelopmentRef } from '@/core/raw/rawDevelopment';
+import { validatePreview, type RawDevelopedSource, type RawDevelopmentPreview, type RawDevelopmentRef } from '@/core/raw/rawDevelopment';
 import type {
   RawDevelopErrorCode,
   RawDevelopFailure,
@@ -29,6 +29,7 @@ export interface RawDevelopState {
   cacheOffer: RawCacheOffer | null;
   cacheUsage: RawCacheUsage | null;
   cacheQuotaBytes: number;
+  compatibilityPreview: RawDevelopmentPreview | null;
   status: RawDraftStatus;
   failure: RawDevelopFailure['error'] | null;
   candidate: RawDevelopedSource | null;
@@ -52,9 +53,9 @@ function refFor(locator: RawLocator, quality: 'fast' | 'high', highBitDepth: boo
  * optional high-bit-depth draft has been decoded. Task 5 supplies its bounded
  * persisted preview; this draft candidate deliberately carries no editor data.
  */
-function compatibilityCandidate(ref: RawDevelopmentRef): RawDevelopedSource {
+function compatibilityCandidate(ref: RawDevelopmentRef, preview: RawDevelopmentPreview): RawDevelopedSource {
   return {
-    ref: { ...ref, state: 'compatibility', fallbackReason: 'raw-development-compatibility' },
+    ref: { ...ref, state: 'compatibility', lastPreview: preview, fallbackReason: 'raw-development-compatibility' },
     source: null,
   };
 }
@@ -74,7 +75,7 @@ function actionsFor(code: RawDevelopErrorCode | null): RawDraftAction[] {
 export function createRawDevelopController(deps: RawDevelopDependencies) {
   const state = reactive<RawDevelopState>({
     open: false, locator: null, ref: null, quality: 'fast', highBitDepth: false,
-    cacheOffer: null, cacheUsage: null, cacheQuotaBytes: 2 * 1024 * 1024 * 1024,
+    cacheOffer: null, cacheUsage: null, cacheQuotaBytes: 2 * 1024 * 1024 * 1024, compatibilityPreview: null,
     status: 'idle', failure: null, candidate: null,
   });
   let generation = 0;
@@ -86,20 +87,37 @@ export function createRawDevelopController(deps: RawDevelopDependencies) {
     state.ref = ref;
     return ref;
   }
-  function openDraft(locator: RawLocator): void {
+  function setCompatibilityPreview(preview: unknown): boolean {
+    const ref = state.ref ?? rebuildRef();
+    if (!ref) return false;
+    try {
+      const validated = validatePreview(preview);
+      state.compatibilityPreview = validated;
+      if (!state.highBitDepth) {
+        state.status = 'compatibility'; state.failure = null;
+        state.candidate = compatibilityCandidate(ref, validated);
+      }
+      return true;
+    } catch {
+      state.compatibilityPreview = null;
+      if (!state.highBitDepth) setFailure({ code: 'RAW_DECODE_FAILED' });
+      return false;
+    }
+  }
+  function openDraft(locator: RawLocator, preview?: unknown): void {
     generation++;
     state.open = true; state.locator = locator; state.quality = 'fast'; state.highBitDepth = false;
     state.cacheOffer = null; state.cacheUsage = null;
-    state.failure = null; activeJob = null;
+    state.failure = null; state.compatibilityPreview = null; activeJob = null;
     const ref = rebuildRef();
-    state.status = 'compatibility';
-    state.candidate = ref ? compatibilityCandidate(ref) : null;
+    state.status = 'idle'; state.candidate = null;
+    if (ref) setCompatibilityPreview(preview);
   }
   function setQuality(quality: 'fast' | 'high'): void {
     if (state.status === 'decoding') return;
     state.quality = quality; state.failure = null;
     const ref = rebuildRef();
-    if (!state.highBitDepth) state.candidate = ref ? compatibilityCandidate(ref) : null;
+    if (!state.highBitDepth) state.candidate = ref && state.compatibilityPreview ? compatibilityCandidate(ref, state.compatibilityPreview) : null;
   }
   function setHighBitDepth(enabled: boolean): void {
     if (state.status === 'decoding') return;
@@ -107,7 +125,8 @@ export function createRawDevelopController(deps: RawDevelopDependencies) {
     if (!enabled) { state.cacheOffer = null; state.cacheUsage = null; }
     const ref = rebuildRef();
     state.status = enabled ? 'idle' : 'compatibility';
-    if (!enabled) state.candidate = ref ? compatibilityCandidate(ref) : null;
+    if (!enabled && state.compatibilityPreview) state.candidate = ref ? compatibilityCandidate(ref, state.compatibilityPreview) : null;
+    if (!enabled && !state.compatibilityPreview) setFailure({ code: 'RAW_DECODE_FAILED' });
   }
   async function chooseCacheLocation(): Promise<void> {
     if (!state.highBitDepth || !deps.selectCache || state.status === 'decoding') return;
@@ -155,8 +174,10 @@ export function createRawDevelopController(deps: RawDevelopDependencies) {
     if (!state.open) return;
     state.highBitDepth = false; state.failure = null;
     const ref = rebuildRef();
-    state.candidate = ref ? compatibilityCandidate(ref) : null;
-    state.status = 'compatibility';
+    if (ref && state.compatibilityPreview) {
+      state.candidate = compatibilityCandidate(ref, state.compatibilityPreview);
+      state.status = 'compatibility';
+    } else setFailure({ code: 'RAW_DECODE_FAILED' });
   }
   function confirmDraft(): RawDevelopedSource | null {
     const candidate = (state.status === 'ready' || state.status === 'compatibility') ? state.candidate : null;
@@ -169,7 +190,7 @@ export function createRawDevelopController(deps: RawDevelopDependencies) {
     state.open = false; state.candidate = null; state.failure = null; state.status = 'idle';
     if (jobId) await deps.cancel(jobId).catch(() => false);
   }
-  return { state, openDraft, setQuality, setHighBitDepth, chooseCacheLocation, confirmCacheConsent, decodeDraft, setFailure, retryDraft, relocateDraft,
+  return { state, openDraft, setCompatibilityPreview, setQuality, setHighBitDepth, chooseCacheLocation, confirmCacheConsent, decodeDraft, setFailure, retryDraft, relocateDraft,
     chooseCompatibilityPreview, confirmDraft, cancelDraft, actionsForFailure: () => actionsFor(state.failure?.code ?? null) };
 }
 
