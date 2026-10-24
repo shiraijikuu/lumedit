@@ -44,7 +44,7 @@
         <button v-if="store.state.highBitDepth && !busy && store.state.status !== 'ready'" data-testid="raw-draft-decode" type="button" @click="store.decodeDraft()">
           {{ t('raw.highConfirm') }}
         </button>
-        <button v-if="store.state.status === 'ready'" data-testid="raw-draft-confirm" type="button" @click="confirm">
+        <button v-if="store.state.candidate && (store.state.status === 'ready' || store.state.status === 'compatibility')" data-testid="raw-draft-confirm" type="button" @click="confirm">
           {{ t('common.confirm') }}
         </button>
         <button data-testid="raw-draft-cancel" type="button" @click="store.cancelDraft()">{{ t('common.cancel') }}</button>

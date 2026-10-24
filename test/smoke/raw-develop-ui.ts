@@ -31,8 +31,14 @@ async function main() {
   controller.openDraft(locator);
   assert.equal(controller.state.open, true, 'opening a RAW creates only a draft');
   assert.equal(controller.state.highBitDepth, false, 'high bit depth remains opt-in');
+  assert.equal(controller.state.status, 'compatibility', 'the default is an explicit compatibility-preview draft');
   assert.equal(calls, 0, 'opening does not decode or write cache');
-  assert.equal(controller.confirmDraft(), null, 'an undecoded draft cannot be committed');
+  const compatibility = controller.confirmDraft();
+  assert.equal(compatibility?.ref.state, 'compatibility', 'default compatibility preview can be confirmed without high-bit depth');
+  assert.equal(compatibility?.source, null, 'compatibility confirmation returns only a candidate for later editor adoption');
+  assert.equal(controller.state.open, false, 'compatibility confirmation closes the draft without editor adoption');
+
+  controller.openDraft(locator);
   controller.cancelDraft();
   assert.equal(controller.state.open, false, 'cancel closes without returning a committed source');
   assert.equal(cancelled, 0, 'idle cancellation does not touch a worker');

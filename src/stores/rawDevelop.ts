@@ -47,6 +47,18 @@ function refFor(locator: RawLocator, quality: 'fast' | 'high', highBitDepth: boo
   };
 }
 
+/**
+ * The embedded/compatibility preview is a valid import choice even before an
+ * optional high-bit-depth draft has been decoded. Task 5 supplies its bounded
+ * persisted preview; this draft candidate deliberately carries no editor data.
+ */
+function compatibilityCandidate(ref: RawDevelopmentRef): RawDevelopedSource {
+  return {
+    ref: { ...ref, state: 'compatibility', fallbackReason: 'raw-development-compatibility' },
+    source: null,
+  };
+}
+
 function actionsFor(code: RawDevelopErrorCode | null): RawDraftAction[] {
   if (!code) return [];
   if (code === 'RAW_DECODE_CANCELLED') return ['retry', 'cancel'];
@@ -78,18 +90,24 @@ export function createRawDevelopController(deps: RawDevelopDependencies) {
     generation++;
     state.open = true; state.locator = locator; state.quality = 'fast'; state.highBitDepth = false;
     state.cacheOffer = null; state.cacheUsage = null;
-    state.status = 'idle'; state.failure = null; state.candidate = null; activeJob = null;
-    rebuildRef();
+    state.failure = null; activeJob = null;
+    const ref = rebuildRef();
+    state.status = 'compatibility';
+    state.candidate = ref ? compatibilityCandidate(ref) : null;
   }
   function setQuality(quality: 'fast' | 'high'): void {
     if (state.status === 'decoding') return;
-    state.quality = quality; state.failure = null; state.candidate = null; rebuildRef();
+    state.quality = quality; state.failure = null;
+    const ref = rebuildRef();
+    if (!state.highBitDepth) state.candidate = ref ? compatibilityCandidate(ref) : null;
   }
   function setHighBitDepth(enabled: boolean): void {
     if (state.status === 'decoding') return;
     state.highBitDepth = enabled; state.failure = null; state.candidate = null;
     if (!enabled) { state.cacheOffer = null; state.cacheUsage = null; }
-    state.status = enabled ? 'idle' : 'compatibility'; rebuildRef();
+    const ref = rebuildRef();
+    state.status = enabled ? 'idle' : 'compatibility';
+    if (!enabled) state.candidate = ref ? compatibilityCandidate(ref) : null;
   }
   async function chooseCacheLocation(): Promise<void> {
     if (!state.highBitDepth || !deps.selectCache || state.status === 'decoding') return;
@@ -135,10 +153,13 @@ export function createRawDevelopController(deps: RawDevelopDependencies) {
   }
   function chooseCompatibilityPreview(): void {
     if (!state.open) return;
-    state.highBitDepth = false; state.candidate = null; state.failure = null; state.status = 'compatibility'; rebuildRef();
+    state.highBitDepth = false; state.failure = null;
+    const ref = rebuildRef();
+    state.candidate = ref ? compatibilityCandidate(ref) : null;
+    state.status = 'compatibility';
   }
   function confirmDraft(): RawDevelopedSource | null {
-    const candidate = state.status === 'ready' ? state.candidate : null;
+    const candidate = (state.status === 'ready' || state.status === 'compatibility') ? state.candidate : null;
     if (candidate) { state.open = false; activeJob = null; }
     return candidate;
   }
