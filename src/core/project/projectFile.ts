@@ -4,7 +4,7 @@ import { cloneParams, ensureParams } from '@/types/EditParams';
 
 export const PROJECT_EXT = 'lightedit';
 const PROJECT_APP = 'lumedit';
-const PROJECT_VERSION = 1;
+const PROJECT_VERSION = 2;
 
 export interface ProjectFile {
   app: 'lumedit';
@@ -65,12 +65,20 @@ export function parseProject(text: string): ProjectFile {
   if (!obj.params || typeof obj.params !== 'object') {
     throw new ProjectError('工程文件缺少 params');
   }
+  const params = mergeParams(obj.params as Partial<EditParams>);
+  // v1 had no source-reference contract; metadata in old documents cannot grant consent.
+  if (obj.version < 2) params.raw = { version: 1, enabled: false, source: null, fallbackReason: null };
+  const profiles = obj.params as unknown as Record<string, unknown>;
+  if (profiles.cameraProfile || profiles.lensProfile) {
+    // This foundation ships no profile registry. Preserve edits using the generic source.
+    params.raw = { version: 1, enabled: false, source: null, fallbackReason: 'raw-profile-unsupported' };
+  }
   return {
     app: PROJECT_APP,
     version: obj.version,
     createdAt: typeof obj.createdAt === 'string' ? obj.createdAt : '',
     source: obj.source ?? null,
-    params: mergeParams(obj.params as Partial<EditParams>),
+    params,
     externalLut: obj.externalLut ?? null,
   };
 }

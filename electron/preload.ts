@@ -1,8 +1,15 @@
 // 安全 IPC 桥：contextIsolation 下只暴露白名单方法
 import { contextBridge, ipcRenderer, webUtils } from 'electron';
 import type { RawHighBitDepthRequest, RawHighBitDepthResponse } from '../src/core/raw/rawDecodeTypes';
+import type { RawCacheConsent, RawCacheOffer, RawCacheUsage } from '../src/core/raw/rawWorkflow';
 
 const api = {
+  rawCache: {
+    select: (): Promise<RawCacheOffer | null> => ipcRenderer.invoke('rawCache:select'),
+    configure: (config: RawCacheConsent): Promise<RawCacheUsage> => ipcRenderer.invoke('rawCache:configure', config),
+    usage: (): Promise<RawCacheUsage> => ipcRenderer.invoke('rawCache:usage'),
+    purge: (): Promise<{ reclaimedBytes: number }> => ipcRenderer.invoke('rawCache:purge'),
+  },
   decodeRawHighBitDepth: (jobId: string, request: RawHighBitDepthRequest): Promise<RawHighBitDepthResponse> =>
     ipcRenderer.invoke('raw:decodeHighBitDepth', jobId, request),
   cancelRawHighBitDepth: (jobId: string): Promise<boolean> => ipcRenderer.invoke('raw:cancelHighBitDepth', jobId),

@@ -1,3 +1,4 @@
+import { normalizeRawSettings } from '../core/raw/rawWorkflow';
 // ============================================================
 // 类型契约（已定稿，撤销栈 / 工程文件 / 渲染入参统一复用）
 // ============================================================
@@ -318,6 +319,8 @@ export interface ToneRollParams {
 }
 
 export interface EditParams {
+  /** Versioned, optional source preference; opening an old project never opts in. */
+  raw?: import('../core/raw/rawWorkflow').RawSettings;
   geometry: GeometryParams;
   adjust: AdjustParams;
   /** 第一档：RGB 色调曲线 */
@@ -359,6 +362,7 @@ function defaultHsl(): HslParams {
 }
 
 export const defaultEditParams: EditParams = {
+  raw: { version: 1, enabled: false, source: null, fallbackReason: null },
   geometry: {
     x: 0,
     y: 0,
@@ -525,6 +529,7 @@ export function ensureParams(p: Partial<EditParams> | null | undefined): EditPar
   const d = defaultEditParams;
   const out: EditParams = cloneParams(d);
   if (!p) return out;
+  out.raw = normalizeRawSettings(p.raw);
   if (p.geometry) Object.assign(out.geometry, p.geometry);
   if (p.adjust) Object.assign(out.adjust, d.adjust, p.adjust);
   if (p.curve) {
@@ -600,6 +605,7 @@ export function ensureParams(p: Partial<EditParams> | null | undefined): EditPar
 /** 深拷贝参数（结构化克隆，杜绝撤销栈别名引用） */
 export function cloneParams(p: EditParams): EditParams {
   const cloned: EditParams = {
+    raw: normalizeRawSettings(p.raw),
     geometry: { ...p.geometry },
     adjust: { ...p.adjust },
     curve: {

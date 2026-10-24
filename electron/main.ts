@@ -7,7 +7,8 @@ import fs from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
 import { createFileAccessPolicy } from './fileAccess';
 import { mt, mtf, setMainLocale } from './i18n';
-import { RawCacheService, type RawCacheConfiguration } from './rawCache';
+import { RawCacheSetup } from './rawCacheSetup';
+import type { RawCacheConsent } from '../src/core/raw/rawWorkflow';
 import { utilityProcess as rawUtilityProcess } from 'electron';
 import { decodeRawHighBitDepth } from './rawHighBitDepth';
 import type { RawHighBitDepthRequest } from '../src/core/raw/rawDecodeTypes';
@@ -270,12 +271,16 @@ function imageFilters(): Electron.FileFilter[] {
 }
 
 // A lazy service has no disk side effects; configure(enabled:true, quotaBytes) is the opt-in gate.
-let rawCacheService: RawCacheService | undefined;
-function rawCache(): RawCacheService {
-  return rawCacheService ??= new RawCacheService({
-    cacheDir: D().cacheDir(),
+let rawCacheSetup: RawCacheSetup | undefined;
+function rawSetup(): RawCacheSetup {
+  return rawCacheSetup ??= new RawCacheSetup({
     forbiddenRoots: [process.resourcesPath, app.getAppPath()],
   });
+}
+function rawCache() {
+  const service = rawSetup().service;
+  if (!service) throw new Error('RAW cache disabled or not configured');
+  return service;
 }
 function registerRawCacheIpc(): void {
   const decodeJobs = new Map<string, AbortController>();
@@ -320,9 +325,9 @@ function registerRawCacheIpc(): void {
     return !!job;
   });
   // Only the editor can configure/read this main-owned namespace; no IPC accepts cache paths.
-  const request = async <T>(event: Electron.IpcMainInvokeEvent, work: (cache: RawCacheService) => Promise<T>): Promise<T> => {
+  const request = async <T>(event: Electron.IpcMainInvokeEvent, work: () => Promise<T>): Promise<T> => {
     if (event.sender.id !== mainWindow?.webContents.id) throw new Error('RAW_CACHE_UNAUTHORIZED');
-    try { return await work(rawCache()); } catch (error) {
+    try { return await work(); } catch (error) {
       // Native filesystem errors contain absolute paths; never send those to the renderer.
       const message = (error as Error).message;
       const reason = /checksum/i.test(message) ? 'CORRUPT' : /disabled|not configured/i.test(message) ? 'DISABLED'
@@ -330,14 +335,24 @@ function registerRawCacheIpc(): void {
       throw new Error(`RAW_CACHE_${reason}`);
     }
   };
-  ipcMain.handle('rawCache:configure', (event, config: RawCacheConfiguration) => request(event, async (cache) => {
-    await cache.configure(config);
-    return cache.usage();
+  ipcMain.handle('rawCache:select', (event) => request(event, () => rawSetup().select(async () => {
+    if (decodeJobs.size) throw new Error('RAW decode active');
+    const selected = await dialog.showOpenDialog(mainWindow!, { title: 'RAW cache location', properties: ['openDirectory', 'createDirectory'] });
+    return selected.canceled ? null : selected.filePaths[0] ?? null;
+  })));
+  ipcMain.handle('rawCache:configure', (event, config: RawCacheConsent) => request(event, async () => {
+    if (config?.enabled === false) for (const job of decodeJobs.values()) job.abort();
+    if (config?.enabled === true && decodeJobs.size) throw new Error('RAW decode active');
+    return rawSetup().configure(config);
   }));
-  ipcMain.handle('rawCache:usage', (event) => request(event, (cache) => cache.usage()));
-  ipcMain.handle('rawCache:purge', (event) => request(event, (cache) => cache.purge()));
+  ipcMain.handle('rawCache:usage', (event) => request(event, () => rawSetup().usage()));
+  ipcMain.handle('rawCache:purge', (event) => request(event, async () => {
+    for (const job of decodeJobs.values()) job.abort();
+    await rawSetup().configure({ enabled: false });
+    return rawSetup().purge();
+  }));
   ipcMain.handle('rawCache:readTile', (event, entryId: string, tileId: string) =>
-    request(event, (cache) => cache.readTile(entryId, tileId)));
+    request(event, () => rawCache().readTile(entryId, tileId)));
 }
 
 function registerIpc(): void {

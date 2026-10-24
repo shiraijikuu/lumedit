@@ -44,6 +44,7 @@ interface CwmApplyPayload {
 }
 import type { ExportFormat } from '@/core/export/exportWorker';
 import { runExport } from '@/core/export/exporter';
+import { RawWorkflow, normalizeRawSettings, snapshotRawParameters } from '@/core/raw/rawWorkflow';
 import { parseProject, serializeProject, ProjectError } from '@/core/project/projectFile';
 import type { BatchItem } from './batch';
 
@@ -58,6 +59,46 @@ export const useEditorStore = defineStore('editor', () => {
 
   // ---------- 编辑参数 ----------
   const params = reactive<EditParams>(cloneParams(defaultEditParams));
+  const rawWorkflow = new RawWorkflow({
+    select: () => window.api.rawCache.select(),
+    configure: config => window.api.rawCache.configure(config),
+    usage: () => window.api.rawCache.usage(),
+    purge: () => window.api.rawCache.purge(),
+    decode: (jobId, request) => window.api.decodeRawHighBitDepth(jobId, request),
+    cancel: jobId => window.api.cancelRawHighBitDepth(jobId),
+  }, reactive);
+  const rawHigh = rawWorkflow.state;
+  // Vue state is proxied; export's snapshot/worker boundary requires a plain reference.
+  const rawSource = computed(() => rawHigh.enabled && rawHigh.source
+    ? normalizeRawSettings({ version: 1, enabled: true, source: rawHigh.source }).source : null);
+  watch(() => [rawHigh.enabled, rawHigh.source, rawHigh.reason] as const, () => {
+    params.raw = { version: 1, enabled: rawHigh.enabled, source: rawHigh.source, fallbackReason: rawHigh.reason,
+      ...(rawHigh.usage?.quotaBytes ? { cachePolicy: { version: 1, quotaBytes: rawHigh.usage.quotaBytes } as const } : {}) };
+  }, { flush: 'sync' });
+  if (typeof window !== 'undefined' && window.api?.onRawHighBitDepthProgress)
+    window.api.onRawHighBitDepthProgress(value => rawWorkflow.progress(value));
+  async function prepareRawHighBitDepth(): Promise<void> {
+    if (meta.value?.sourceFormat !== 'raw' || !imagePath.value) {
+      rawWorkflow.fallback('RAW_SOURCE_PATH_REQUIRED'); return;
+    }
+    await rawWorkflow.disable(); await rawWorkflow.prepare();
+  }
+  async function confirmRawHighBitDepth(quotaBytes: number, quality: 'fast' | 'high' = 'fast'): Promise<void> {
+    const m = meta.value;
+    if (m?.sourceFormat !== 'raw' || !imagePath.value) return;
+    await rawWorkflow.enable(quotaBytes, imagePath.value, quality,
+      { w: m.origWidth, h: m.origHeight, model: m.model, orientation: m.orientation });
+    await rawWorkflow.refreshUsage().catch(() => {});
+  }
+  function denyRawHighBitDepth(): void { rawWorkflow.deny(); }
+  async function disableRawHighBitDepth(): Promise<void> { await rawWorkflow.disable(); }
+  async function purgeRawCache(): Promise<void> {
+    try { await rawWorkflow.purge(); } catch { rawWorkflow.fallback('RAW_CACHE_UNAVAILABLE'); }
+  }
+  async function refreshRawCacheUsage(): Promise<void> {
+    try { await rawWorkflow.refreshUsage(); } catch { rawWorkflow.fallback('RAW_CACHE_UNAVAILABLE'); }
+  }
+  function reportRawRender(mode: string, reason: string): void { rawWorkflow.rendered(mode, reason); }
   const history = createStack<EditParams>();
   const canUndo = ref(false);
   const canRedo = ref(false);
@@ -136,6 +177,11 @@ export const useEditorStore = defineStore('editor', () => {
   function restoreParams(srcRaw: EditParams): void {
     // ensureParams 补齐旧版工程/历史快照缺失的 curve/hsl/colorGrade/effects 分组
     const src = cloneParams(ensureParams(srcRaw));
+    // Restoring parameters is never permission to configure storage or start a decode.
+    src.raw = { version: 1, enabled: rawHigh.enabled, source: rawHigh.source,
+      fallbackReason: rawHigh.reason ?? (src.raw?.enabled ? 'RAW_CACHE_CONFIRMATION_REQUIRED' : src.raw?.fallbackReason ?? null),
+      ...(src.raw?.cachePolicy ? { cachePolicy: src.raw.cachePolicy } : {}) };
+    params.raw = src.raw;
     params.geometry = src.geometry;
     params.adjust = src.adjust;
     params.curve = src.curve;
@@ -1060,11 +1106,13 @@ export const useEditorStore = defineStore('editor', () => {
     exporting.value = true;
     try {
       const ext = exportOptions.format === 'jpeg' ? 'jpg' : exportOptions.format === 'png16' ? 'png' : exportOptions.format;
+      if (rawHigh.enabled && !rawSource.value) throw new Error(t('raw.highUnavailable'));
       const base = imageName.value.replace(/\.[^.]+$/, '');
       const resp = await runExport({
         buffer: sourceBuffer.value.slice(0),
+        rawSource: rawSource.value ?? undefined,
         meta: meta.value,
-        params: cloneParams(params),
+        params: rawSource.value ? snapshotRawParameters(cloneParams(params)) : cloneParams(params),
         lut: lutData.value,
         format: exportOptions.format,
         quality: exportOptions.quality,
@@ -1111,6 +1159,7 @@ export const useEditorStore = defineStore('editor', () => {
     }
     exporting.value = true;
     try {
+      if (rawHigh.enabled) throw new Error(t('raw.highExportHint'));
       const resp = await runExport({
         buffer: sourceBuffer.value.slice(0),
         meta: meta.value,
@@ -1213,6 +1262,7 @@ export const useEditorStore = defineStore('editor', () => {
 
   // ---------- 打开图片 ----------
   async function loadImageObject(path: string, name: string, buffer: ArrayBuffer): Promise<void> {
+    await rawWorkflow.disable();
     const decoded = await decodeForPreview(buffer, name);
     // 预览解码会消费 buffer（exifr/blob 均不转移所有权，buffer 仍可用），另存一份原始字节
     if (previewBitmap.value) previewBitmap.value.close();
@@ -1328,6 +1378,7 @@ export const useEditorStore = defineStore('editor', () => {
   );
 
   function closeImage(): void {
+    void rawWorkflow.disable().catch(() => rawWorkflow.fallback('RAW_CACHE_UNAVAILABLE'));
     previewBitmap.value?.close();
     previewBitmap.value = null;
     sourceBuffer.value = null;
@@ -1341,6 +1392,8 @@ export const useEditorStore = defineStore('editor', () => {
     // state
     imagePath, imageName, sourceBuffer, meta, previewBitmap, hasImage,
     params, canUndo, canRedo,
+    rawHigh, rawSource, prepareRawHighBitDepth, confirmRawHighBitDepth, denyRawHighBitDepth,
+    disableRawHighBitDepth, purgeRawCache, refreshRawCacheUsage, reportRawRender,
     view, showOriginal,
     builtinLuts, externalLut, lutData, lutVersion, lutLoading, currentLutName,
     userLuts, loadUserLuts, importUserLuts, selectUserLut, renameUserLut, categorizeUserLut, removeUserLut,

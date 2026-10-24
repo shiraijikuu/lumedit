@@ -1,5 +1,6 @@
 /// <reference types="vite/client" />
 import type { RawHighBitDepthRequest, RawHighBitDepthResponse } from './core/raw/rawDecodeTypes';
+import type { RawCacheConsent, RawCacheOffer, RawCacheUsage } from './core/raw/rawWorkflow';
 
 export {};
 
@@ -63,6 +64,12 @@ export interface UpdaterEvent {
 // preload 暴露的安全 IPC 桥（contextBridge）
 export interface LumeditAPI {
   decodeRawHighBitDepth: (jobId: string, request: RawHighBitDepthRequest) => Promise<RawHighBitDepthResponse>;
+  rawCache: {
+    select(): Promise<RawCacheOffer | null>;
+    configure(config: RawCacheConsent): Promise<RawCacheUsage>;
+    usage(): Promise<RawCacheUsage>;
+    purge(): Promise<{ reclaimedBytes: number }>;
+  };
   cancelRawHighBitDepth: (jobId: string) => Promise<boolean>;
   readRawTile: (entryId: string, tileId: string) => Promise<Uint8Array>;
   onRawHighBitDepthProgress: (cb: (value: { jobId: string; phase: string; ratio: number }) => void) => () => void;
