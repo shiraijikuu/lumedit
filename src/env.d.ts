@@ -1,6 +1,8 @@
 /// <reference types="vite/client" />
 import type { RawHighBitDepthRequest, RawHighBitDepthResponse } from './core/raw/rawDecodeTypes';
 import type { RawCacheConsent, RawCacheOffer, RawCacheUsage } from './core/raw/rawWorkflow';
+import type { RawDevelopmentRef } from './core/raw/rawDevelopment';
+import type { RawLocator, RawDevelopResponse, RawDraftDecodeRequest, RawDraftDecodeResponse } from './core/raw/rawDecodeTypes';
 
 export {};
 
@@ -63,6 +65,12 @@ export interface UpdaterEvent {
 
 // preload 暴露的安全 IPC 桥（contextBridge）
 export interface LumeditAPI {
+  selectRawSource(): Promise<RawDevelopResponse<{ locator: RawLocator | null }>>;
+  /** Converts a native picker/recent/drag authorized path into an opaque locator; never grants read itself. */
+  authorizeRawSource(authorizedPath: string): Promise<RawDevelopResponse<{ locator: RawLocator }>>;
+  resolveRawLocator(ref: RawDevelopmentRef): Promise<RawDevelopResponse<{ locator: RawLocator }>>;
+  relocateRawSource(ref: RawDevelopmentRef): Promise<RawDevelopResponse<{ locator: RawLocator }>>;
+  decodeRawDraft(jobId: string, request: RawDraftDecodeRequest): Promise<RawDraftDecodeResponse>;
   decodeRawHighBitDepth: (jobId: string, request: RawHighBitDepthRequest) => Promise<RawHighBitDepthResponse>;
   rawCache: {
     select(): Promise<RawCacheOffer | null>;

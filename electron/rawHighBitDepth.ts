@@ -6,8 +6,22 @@ import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import type { RawCacheService } from './rawCache';
 import { validateRawManifest } from '../src/core/raw/rawManifest';
-import { RAW_NEUTRAL_DECODE, type RawHighBitDepthRequest, type RawHighBitDepthResult } from '../src/core/raw/rawDecodeTypes';
+import { RAW_NEUTRAL_DECODE, type RawHighBitDepthRequest, type RawHighBitDepthResult,
+  type RawDevelopErrorCode, type RawDevelopFailure, type RawDraftDecodeRequest,
+  type RawDraftDecodeResponse } from '../src/core/raw/rawDecodeTypes';
+import type { RawDevelopmentRef } from '../src/core/raw/rawDevelopment';
 import type { RawTileDescriptor } from '../src/core/raw/rawTypes';
+
+import { RawDevelopError, rawDevelopFailure } from './rawDevelopErrors';
+export { RawDevelopError, rawDevelopFailure } from './rawDevelopErrors';
+
+/** Admission runs synchronously before a draft can reserve the shared decode slot. */
+export function rawDraftAdmission(authorized: boolean, jobId: unknown, busy: boolean): RawDevelopFailure | null {
+  if (!authorized) return rawDevelopFailure(new RawDevelopError('RAW_DECODE_UNAUTHORIZED'));
+  if (typeof jobId !== 'string' || !/^[A-Za-z0-9_-]{1,64}$/.test(jobId))
+    return rawDevelopFailure(new RawDevelopError('RAW_DECODE_INVALID_REQUEST'));
+  return busy ? rawDevelopFailure(new RawDevelopError('RAW_DECODE_BUSY')) : null;
+}
 
 export interface NeutralRawWorker {
   on(event: 'message', callback: (message: any) => void): unknown;
@@ -23,13 +37,41 @@ export interface NeutralRawOptions {
   onProgress?: (phase: string, ratio: number) => void;
 }
 
+export interface RawDraftOptions extends Omit<NeutralRawOptions, 'cache'> {
+  cache: () => RawCacheService;
+  resolve: (ref: RawDevelopmentRef) => Promise<string>;
+  workerFile: string;
+}
+/** Renderer sends only a reference; main resolves/authorizes before any worker or cache write. */
+export async function decodeRawDraft(input: RawDraftDecodeRequest, options: RawDraftOptions): Promise<RawDraftDecodeResponse> {
+  try {
+    if (!input || Object.keys(input).some(k => !['ref', 'enabled', 'quality'].includes(k)) || input.enabled !== true ||
+        (input.quality !== 'fast' && input.quality !== 'high')) throw new RawDevelopError('RAW_DECODE_INVALID_REQUEST');
+    if (options.signal?.aborted) throw new RawDevelopError('RAW_DECODE_CANCELLED');
+    const rawPath = await options.resolve(input.ref);
+    try { await fs.access(options.workerFile); } catch { throw new RawDevelopError('RAW_WORKER_UNAVAILABLE'); }
+    try {
+      await fs.access(path.join(options.librawDir, process.platform === 'win32' ? 'dcraw_emu.exe' : 'dcraw_emu'));
+      if (process.platform === 'win32') await fs.access(path.join(options.librawDir, 'libraw.dll'));
+    } catch { throw new RawDevelopError('RAW_LIBRAW_MISSING'); }
+    const result = await decodeRawHighBitDepth({ rawPath, quality: input.quality, enabled: true }, {
+      ...options, cache: options.cache(), createWorker: () => {
+        try { return options.createWorker(); } catch { throw new RawDevelopError('RAW_WORKER_UNAVAILABLE'); }
+      },
+    });
+    return { ok: true, ...result };
+  } catch (error) { return rawDevelopFailure(error); }
+}
+
 export async function decodeRawHighBitDepth(request: RawHighBitDepthRequest, options: NeutralRawOptions): Promise<RawHighBitDepthResult> {
   if (request.enabled !== true) throw new Error('RAW high-bit-depth requires explicit opt-in');
   const { cache, signal } = options;
   const cancelled = (): void => { if (signal?.aborted) throw new Error('RAW decode cancelled'); };
   cancelled();
   // Fails before any fork/temp files if first-use cache confirmation is absent.
-  const entryId = await cache.createEntry();
+  let entryId: string;
+  try { entryId = await cache.createEntry(); }
+  catch (error) { throw new RawDevelopError(rawDevelopFailure(error, 'cache').error.code); }
   let work: string | undefined;
   let worker: NeutralRawWorker | undefined;
   let stop: (() => void) | undefined;
@@ -57,7 +99,7 @@ export async function decodeRawHighBitDepth(request: RawHighBitDepthRequest, opt
       stop = () => { if (!publishing) fail(new Error('RAW decode cancelled')); };
       signal?.addEventListener('abort', stop, { once: true });
       timeout = setTimeout(() => fail(new Error('RAW decode timed out')), 120_000);
-      worker!.on('exit', () => fail(new Error('RAW worker exited before commit')));
+      worker!.on('exit', () => fail(new RawDevelopError('RAW_WORKER_UNAVAILABLE')));
       worker!.on('message', (m) => {
         if (settled || publishing) return;
         if (m?.type === 'ready') {
@@ -67,8 +109,15 @@ export async function decodeRawHighBitDepth(request: RawHighBitDepthRequest, opt
             librawDir: options.librawDir, quality: request.quality ?? 'fast', frame: request.frame ?? null, workDir: work });
           return;
         }
-        if (m?.type === 'fatal') { fail(new Error('RAW worker failed')); return; }
+        if (m?.type === 'fatal') { fail(new RawDevelopError('RAW_WORKER_UNAVAILABLE')); return; }
         if (m?.requestId !== requestId) return;
+        if (m.type === 'neutral-error') {
+          const known: RawDevelopErrorCode[] = ['RAW_LIBRAW_MISSING', 'RAW_SOURCE_MISSING', 'RAW_SOURCE_PERMISSION',
+            'RAW_CACHE_PERMISSION', 'RAW_CACHE_CAPACITY', 'RAW_CACHE_UNAVAILABLE', 'RAW_TILE_CORRUPT',
+            'RAW_DECODE_CANCELLED', 'RAW_DECODE_TIMEOUT', 'RAW_UNSUPPORTED', 'RAW_DECODE_FAILED'];
+          const code = known.includes(m.error?.code) ? m.error.code : 'RAW_DECODE_FAILED';
+          fail(new RawDevelopError(code)); return;
+        }
         if (m.type === 'progress') {
           if (typeof m.phase === 'string' && typeof m.ratio === 'number' && m.ratio >= 0 && m.ratio <= 1)
             options.onProgress?.(m.phase, m.ratio);
@@ -82,7 +131,8 @@ export async function decodeRawHighBitDepth(request: RawHighBitDepthRequest, opt
             if (!(m.bytes instanceof ArrayBuffer) || m.bytes.byteLength > 393216 || tiles.length >= 2048)
               throw new Error('RAW worker tile exceeds bounded size');
             // Task 3 checks descriptor shape, length and SHA before publishing.
-            await cache.writeTile(entryId, m.tile, new Uint8Array(m.bytes));
+            try { await cache.writeTile(entryId, m.tile, new Uint8Array(m.bytes)); }
+            catch (error) { throw new RawDevelopError(rawDevelopFailure(error, 'cache').error.code); }
             cancelled();
             if (settled) return;
             tiles.push({ ...m.tile });
@@ -105,13 +155,18 @@ export async function decodeRawHighBitDepth(request: RawHighBitDepthRequest, opt
                 png.toString('ascii', 12, 16) !== 'IHDR' || png.readUInt32BE(16) !== p.width ||
                 png.readUInt32BE(20) !== p.height || png[24] !== 8 || png[25] !== 2)
               throw new Error('invalid RAW preview PNG');
-            const manifest = validateRawManifest({ version: 1, cacheEntryId: entryId, width: m.width, height: m.height,
-              tileSize: 256, workingSpace: 'linear-rec2020-d65', pixelFormat: 'rgb16le', tiles });
+            let manifest;
+            try {
+              manifest = validateRawManifest({ version: 1, cacheEntryId: entryId, width: m.width, height: m.height,
+                tileSize: 256, workingSpace: 'linear-rec2020-d65', pixelFormat: 'rgb16le', tiles });
+            } catch { throw new RawDevelopError('RAW_TILE_CORRUPT'); }
             cancelled();
             // Once atomic publication wins, a late cancel cannot turn a usable
             // committed source into an error. Earlier cancellation cleans staging.
             publishing = true;
-            const published = await cache.commitManifest(entryId, manifest, signal);
+            let published;
+            try { published = await cache.commitManifest(entryId, manifest, signal); }
+            catch (error) { throw new RawDevelopError(rawDevelopFailure(error, 'cache').error.code); }
             committed = true;
             if (settled) return;
             settled = true;

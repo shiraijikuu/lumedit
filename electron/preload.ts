@@ -2,8 +2,19 @@
 import { contextBridge, ipcRenderer, webUtils } from 'electron';
 import type { RawHighBitDepthRequest, RawHighBitDepthResponse } from '../src/core/raw/rawDecodeTypes';
 import type { RawCacheConsent, RawCacheOffer, RawCacheUsage } from '../src/core/raw/rawWorkflow';
+import type { RawDevelopmentRef } from '../src/core/raw/rawDevelopment';
+import type { RawLocator, RawDevelopResponse, RawDraftDecodeRequest, RawDraftDecodeResponse } from '../src/core/raw/rawDecodeTypes';
 
 const api = {
+  selectRawSource: (): Promise<RawDevelopResponse<{ locator: RawLocator | null }>> => ipcRenderer.invoke('rawSource:select'),
+  authorizeRawSource: (authorizedPath: string): Promise<RawDevelopResponse<{ locator: RawLocator }>> =>
+    ipcRenderer.invoke('rawSource:authorize', authorizedPath),
+  resolveRawLocator: (ref: RawDevelopmentRef): Promise<RawDevelopResponse<{ locator: RawLocator }>> =>
+    ipcRenderer.invoke('rawSource:resolve', ref),
+  relocateRawSource: (ref: RawDevelopmentRef): Promise<RawDevelopResponse<{ locator: RawLocator }>> =>
+    ipcRenderer.invoke('rawSource:relocate', ref),
+  decodeRawDraft: (jobId: string, request: RawDraftDecodeRequest): Promise<RawDraftDecodeResponse> =>
+    ipcRenderer.invoke('raw:decodeDraft', jobId, request),
   rawCache: {
     select: (): Promise<RawCacheOffer | null> => ipcRenderer.invoke('rawCache:select'),
     configure: (config: RawCacheConsent): Promise<RawCacheUsage> => ipcRenderer.invoke('rawCache:configure', config),

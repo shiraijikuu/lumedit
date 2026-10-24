@@ -1,4 +1,22 @@
 import type { RawSourceManifest } from './rawTypes';
+import type { RawDevelopmentRef, RawFingerprint } from './rawDevelopment';
+
+/** Path-free draft IPC contract. Known failures always have a recovery code. */
+export type RawDevelopErrorCode =
+  | 'RAW_DECODE_UNAUTHORIZED' | 'RAW_DECODE_INVALID_REQUEST' | 'RAW_DECODE_BUSY'
+  | 'RAW_WORKER_UNAVAILABLE' | 'RAW_LIBRAW_MISSING'
+  | 'RAW_SOURCE_UNAUTHORIZED' | 'RAW_SOURCE_MISSING' | 'RAW_SOURCE_PERMISSION' | 'RAW_SOURCE_MISMATCH'
+  | 'RAW_CACHE_DISABLED' | 'RAW_CACHE_CAPACITY' | 'RAW_CACHE_PERMISSION' | 'RAW_CACHE_UNAVAILABLE'
+  | 'RAW_TILE_CORRUPT' | 'RAW_UNSUPPORTED' | 'RAW_DECODE_CANCELLED' | 'RAW_DECODE_TIMEOUT' | 'RAW_DECODE_FAILED';
+export interface RawDevelopFailure { ok: false; error: { code: RawDevelopErrorCode } }
+export type RawDevelopResponse<T> = ({ ok: true } & T) | RawDevelopFailure;
+export interface RawLocator { sourceId: string; fingerprint: RawFingerprint; name: string }
+export interface RawDraftDecodeRequest {
+  ref: RawDevelopmentRef;
+  enabled: true;
+  quality: 'fast' | 'high';
+}
+export type RawDraftDecodeResponse = RawDevelopResponse<RawHighBitDepthResult>;
 
 /** This is developed RGB, not reversible sensor samples or an OEM camera look. */
 export const RAW_NEUTRAL_DECODE = {

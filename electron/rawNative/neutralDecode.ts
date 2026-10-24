@@ -7,6 +7,7 @@ import { createHash } from 'node:crypto';
 import { encodePng8 } from './pngEncode';
 import { rawFrameCrop, type RawFrameRequest } from '../../src/core/image/rawFrame';
 import { RAW_NEUTRAL_DECODE } from '../../src/core/raw/rawDecodeTypes';
+import { RawDevelopError, rawDevelopFailure } from '../rawDevelopErrors';
 
 interface NeutralRequest {
   type: 'decode-neutral'; requestId: string; rawPath: string; librawDir: string;
@@ -84,8 +85,9 @@ export function installNeutralDecode(port: Port): void {
     } else if (m?.type === 'cancel-neutral') cancel();
     else if (m?.type === 'decode-neutral' && !active) {
       active = true; aborted = false;
-      void decode(m as NeutralRequest).catch(() => {
-        port.postMessage({ type: 'neutral-error', requestId: m.requestId, error: aborted ? 'RAW decode cancelled' : 'Neutral LibRaw decode failed' });
+      void decode(m as NeutralRequest).catch((error) => {
+        const failure = rawDevelopFailure(aborted ? new Error('RAW decode cancelled') : error, 'cache');
+        port.postMessage({ type: 'neutral-error', requestId: m.requestId, error: failure.error });
       }).finally(() => { active = false; child = undefined; });
     }
   });
@@ -96,6 +98,8 @@ export function installNeutralDecode(port: Port): void {
     // -Z - pipes derived output through our byte/free-space guard. This transient
     // PPM is not covered by Task 3's tile-cache quota and is never committed.
     const exe = path.join(req.librawDir, process.platform === 'win32' ? 'dcraw_emu.exe' : 'dcraw_emu');
+    try { fs.accessSync(req.rawPath, fs.constants.R_OK); }
+    catch (error) { throw new RawDevelopError(rawDevelopFailure(error, 'source').error.code); }
     // Deliberate ownership: -w bakes camera WB once (+ documented LibRaw fallback),
     // +M/-o 8 bakes its embedded-or-built-in camera matrix into Rec.2020/D65 once.
     // -4 is linear 16-bit; -W/-b 1 prevent auto exposure; -H 1 disables highlight
@@ -122,7 +126,7 @@ export function installNeutralDecode(port: Port): void {
         });
         // Do not forward source paths or retain arbitrary decoder stderr.
         child.stderr?.resume();
-        child.on('error', reject);
+        child.on('error', error => reject(new RawDevelopError(rawDevelopFailure(error, 'libraw').error.code)));
         // close follows stdout drain, so no callback writes after fd cleanup.
         child.on('close', (code) => failure ? reject(failure) : code === 0 ? resolve() : reject(new Error('LibRaw failed')));
       });

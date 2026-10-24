@@ -10,8 +10,10 @@ import { mt, mtf, setMainLocale } from './i18n';
 import { RawCacheSetup } from './rawCacheSetup';
 import type { RawCacheConsent } from '../src/core/raw/rawWorkflow';
 import { utilityProcess as rawUtilityProcess } from 'electron';
-import { decodeRawHighBitDepth } from './rawHighBitDepth';
-import type { RawHighBitDepthRequest } from '../src/core/raw/rawDecodeTypes';
+import { decodeRawHighBitDepth, decodeRawDraft, rawDraftAdmission, RawDevelopError, rawDevelopFailure } from './rawHighBitDepth';
+import { RawLocatorService } from './rawLocator';
+import type { RawDevelopmentRef } from '../src/core/raw/rawDevelopment';
+import type { RawDraftDecodeRequest, RawHighBitDepthRequest } from '../src/core/raw/rawDecodeTypes';
 
 // ---------------- 文件访问授权（渲染层只能读写用户手势授权过的位置） ----------------
 const fileAccess = createFileAccessPolicy();
@@ -279,13 +281,59 @@ function rawSetup(): RawCacheSetup {
 }
 function rawCache() {
   const service = rawSetup().service;
-  if (!service) throw new Error('RAW cache disabled or not configured');
+  if (!service) throw new RawDevelopError('RAW_CACHE_DISABLED');
   return service;
+}
+let rawLocatorService: RawLocatorService | undefined;
+function rawLocator(): RawLocatorService {
+  return rawLocatorService ??= new RawLocatorService({
+    policy: fileAccess, registryFile: path.join(app.getPath('userData'), 'raw-source-locators-v1.json'),
+    pick: async () => {
+      const result = await dialog.showOpenDialog(mainWindow!, { properties: ['openFile'],
+        filters: [{ name: mt('rawImages'), extensions: RAW_EXTENSIONS }] });
+      return result.canceled ? null : result.filePaths[0] ?? null;
+    },
+  });
 }
 function registerRawCacheIpc(): void {
   const decodeJobs = new Map<string, AbortController>();
   const editor = (event: Electron.IpcMainInvokeEvent): boolean =>
     event.sender.id === mainWindow?.webContents.id;
+  const sourceRequest = async <T>(event: Electron.IpcMainInvokeEvent, work: () => Promise<T>) => {
+    if (!editor(event)) return rawDevelopFailure(new RawDevelopError('RAW_DECODE_UNAUTHORIZED'));
+    try { return { ok: true, locator: await work() }; } catch (error) { return rawDevelopFailure(error); }
+  };
+  ipcMain.handle('rawSource:select', event => sourceRequest(event, () => rawLocator().selectRawSource()));
+  ipcMain.handle('rawSource:authorize', (event, authorizedPath: string) =>
+    sourceRequest(event, () => rawLocator().fromAuthorizedPath(authorizedPath)));
+  ipcMain.handle('rawSource:resolve', (event, ref: RawDevelopmentRef) =>
+    sourceRequest(event, () => rawLocator().resolveRawLocator(ref)));
+  ipcMain.handle('rawSource:relocate', (event, ref: RawDevelopmentRef) =>
+    sourceRequest(event, () => rawLocator().relocateRawSource(ref)));
+  ipcMain.handle('raw:decodeDraft', async (event, jobId: string, input: RawDraftDecodeRequest) => {
+    const refusal = rawDraftAdmission(editor(event), jobId, decodeJobs.size > 0);
+    if (refusal) return refusal;
+    const controller = new AbortController();
+    decodeJobs.set(jobId, controller);
+    const destroyed = (): void => controller.abort();
+    event.sender.once('destroyed', destroyed);
+    try {
+      return await decodeRawDraft(input, {
+        resolve: ref => rawLocator().resolveRawPath(ref), cache: rawCache, signal: controller.signal,
+        workerFile: path.join(__dirname, 'rawWorker.cjs'),
+        librawDir: app.isPackaged ? path.join(process.resourcesPath, 'libraw') : path.join(process.cwd(), 'build', 'libraw'),
+        createWorker: () => rawUtilityProcess.fork(path.join(__dirname, 'rawWorker.cjs'), [], {
+          stdio: ['ignore', 'ignore', 'ignore'], serviceName: 'lumedit-raw-draft',
+        }),
+        onProgress: (phase, ratio) => {
+          if (!event.sender.isDestroyed()) event.sender.send('raw:highBitDepthProgress', { jobId, phase, ratio });
+        },
+      });
+    } finally {
+      event.sender.removeListener('destroyed', destroyed);
+      decodeJobs.delete(jobId);
+    }
+  });
   ipcMain.handle('raw:decodeHighBitDepth', async (event, jobId: string, input: RawHighBitDepthRequest) => {
     if (!editor(event)) return { ok: false, error: 'RAW_DECODE_UNAUTHORIZED' };
     if (typeof jobId !== 'string' || !/^[A-Za-z0-9_-]{1,64}$/.test(jobId) ||
@@ -309,10 +357,7 @@ function registerRawCacheIpc(): void {
       });
       return { ok: true, ...result };
     } catch (error) {
-      const message = (error as Error).message;
-      return { ok: false, error: /cancel/i.test(message) ? 'RAW_DECODE_CANCELLED'
-        : /disabled|configured/i.test(message) ? 'RAW_CACHE_DISABLED'
-        : /quota|space/i.test(message) ? 'RAW_CACHE_CAPACITY' : 'RAW_DECODE_UNAVAILABLE' };
+      return { ok: false, error: rawDevelopFailure(error).error.code };
     } finally {
       event.sender.removeListener('destroyed', destroyed);
       decodeJobs.delete(jobId);
@@ -646,6 +691,7 @@ function registerIpc(): void {
     // 用户显式打开工程：授权读工程本身 + 其引用的外部文件（源图 / 外部 LUT）
     fileAccess.grantRead(p);
     fileAccess.grantProjectReferences(text);
+    await rawLocator().reauthorizeProject(text);
     return { path: p, text };
   });
 
