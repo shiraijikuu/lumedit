@@ -1,0 +1,329 @@
+{
+  "schemaVersion": 1,
+  "kind": "local-synthetic",
+  "capturedAt": "2026-10-24T06:24:41.830Z",
+  "environment": {
+    "cpu": "12th Gen Intel(R) Core(TM) i5-12400F",
+    "logicalProcessors": 12,
+    "os": "win32 10.0.26200 x64",
+    "node": "v24.19.0",
+    "electron": "44.4.3",
+    "acceleration": "software-forced",
+    "renderer": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)"
+  },
+  "fixture": {
+    "id": "binary16-gradient-512x256-v1",
+    "width": 512,
+    "height": 256,
+    "sha256": "8594e54239f3905a367edf99a50eff687b7621a324d69556fc2a87acb26a7088"
+  },
+  "cacheAndCpu": {
+    "fixture": {
+      "id": "binary16-gradient-512x256-v1",
+      "width": 512,
+      "height": 256,
+      "sha256": "8594e54239f3905a367edf99a50eff687b7621a324d69556fc2a87acb26a7088"
+    },
+    "trials": [
+      {
+        "cacheWriteAndCommitMs": 33.830100000000016,
+        "cacheReadAndVerifyMs": 14.595799999999997,
+        "neutralCpuPng16Ms": 58.50150000000002,
+        "cachePurgeMs": 16.19780000000003,
+        "tileWriteBytes": 786432,
+        "tileReadBytes": 786432,
+        "exportTileReadBytes": 786432,
+        "encodedPngBytes": 10004,
+        "cacheBytesBeforePurge": 786927,
+        "cacheBytesAfterPurge": 0,
+        "reclaimedBytes": 786950
+      },
+      {
+        "cacheWriteAndCommitMs": 32.89919999999995,
+        "cacheReadAndVerifyMs": 12.43500000000006,
+        "neutralCpuPng16Ms": 53.43190000000004,
+        "cachePurgeMs": 14.050299999999993,
+        "tileWriteBytes": 786432,
+        "tileReadBytes": 786432,
+        "exportTileReadBytes": 786432,
+        "encodedPngBytes": 10004,
+        "cacheBytesBeforePurge": 786927,
+        "cacheBytesAfterPurge": 0,
+        "reclaimedBytes": 786950
+      },
+      {
+        "cacheWriteAndCommitMs": 30.202600000000075,
+        "cacheReadAndVerifyMs": 12.268100000000004,
+        "neutralCpuPng16Ms": 47.001599999999826,
+        "cachePurgeMs": 13.456900000000132,
+        "tileWriteBytes": 786432,
+        "tileReadBytes": 786432,
+        "exportTileReadBytes": 786432,
+        "encodedPngBytes": 10004,
+        "cacheBytesBeforePurge": 786927,
+        "cacheBytesAfterPurge": 0,
+        "reclaimedBytes": 786950
+      }
+    ],
+    "nodeProcessPeakRssBytes": 62640128,
+    "coverage": "Node collector process only; excludes LibRaw/Electron/browser/GPU and is not peakRamBytes",
+    "cacheIoCoverage": "API payload bytes plus durable write/commit and SHA-256 read; OS page cache remains warm; not physical disk bandwidth"
+  },
+  "swiftshader": {
+    "fixture": {
+      "id": "binary16-gradient-512x256-v1",
+      "width": 512,
+      "height": 256,
+      "sha256": "8594e54239f3905a367edf99a50eff687b7621a324d69556fc2a87acb26a7088"
+    },
+    "renderer": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)",
+    "acceleration": "software-forced",
+    "capabilities": {
+      "maxTextureSize": 8192,
+      "floatRenderable": true,
+      "allocationBudgetBytes": 8388608,
+      "floatFailureReason": "none"
+    },
+    "decision": {
+      "mode": "rgba16f",
+      "reason": "float-ready"
+    },
+    "legacyBitmapUploadAndRenderMs": 60.80000000074506,
+    "floatInMemoryTilesReadyMs": 15.399999998509884,
+    "synchronousFrameP95Ms": 1.2999999970197678,
+    "synchronousFrameSamplesMs": [
+      0.8999999985098839,
+      1.199999999254942,
+      0.7999999970197678,
+      0.6999999992549419,
+      0.5,
+      1,
+      0.6999999992549419,
+      1,
+      0.6999999992549419,
+      1.1000000014901161,
+      1.300000000745058,
+      1.300000000745058,
+      1.0999999977648258,
+      1.1000000014901161,
+      0.6999999992549419,
+      1,
+      1.199999999254942,
+      0.5,
+      0.5,
+      0.7999999970197678,
+      0.6000000014901161,
+      1,
+      0.6999999992549419,
+      1,
+      0.8000000007450581,
+      0.8000000007450581,
+      0.8999999985098839,
+      1,
+      0.7999999970197678,
+      1,
+      1,
+      1.1000000014901161,
+      0.8999999985098839,
+      0.8999999985098839,
+      0.8000000007450581,
+      0.6999999992549419,
+      0.8000000007450581,
+      1,
+      0.8999999985098839,
+      0.5999999977648258,
+      0.5,
+      1.3999999985098839,
+      0.8999999985098839,
+      1.0999999977648258,
+      1,
+      1.199999999254942,
+      0.8999999985098839,
+      1,
+      0.8999999985098839,
+      1.2999999970197678,
+      0.8000000007450581,
+      0.5999999977648258,
+      0.6999999992549419,
+      0.6999999992549419,
+      0.8999999985098839,
+      0.7000000029802322,
+      1,
+      0.8000000007450581,
+      0.4000000022351742,
+      1
+    ],
+    "warmupFrames": 10,
+    "stageNames": [
+      "geometry",
+      "adjust"
+    ],
+    "texturePoolPeakBytes": 4194304,
+    "coverage": "Forced SwiftShader; precreated bitmap and in-memory tiles; synchronous setParams/renderPreview/gl.finish; no file decode, disk IPC, input latency, compositor or presentation; pool bytes exclude driver allocations and are not VRAM"
+  },
+  "libraw": {
+    "fixture": {
+      "id": "synth.dng",
+      "width": 64,
+      "height": 48,
+      "sha256": "f7149262b97ce4830fed82df3347631a4e2a62ad160dd13dcb884caf69882c0b"
+    },
+    "trials": [
+      {
+        "workerProcessAndDecodeMs": 104.90079999999989,
+        "width": 64,
+        "height": 48,
+        "tileCount": 1,
+        "maxPayload": 18432,
+        "uniqueRed": 2312,
+        "decode": {
+          "version": 1,
+          "engine": "libraw-dcraw-emu",
+          "workingSpace": "linear-rec2020-d65",
+          "pixelFormat": "rgb16le",
+          "sampleEncoding": "ieee754-binary16",
+          "byteOrder": "little-endian",
+          "rowOrder": "top-down",
+          "blackWhite": {
+            "black": 0,
+            "white": 1,
+            "domain": "libraw-normalized-linear"
+          },
+          "whiteBalance": {
+            "owner": "libraw",
+            "mode": "camera-with-libraw-fallback",
+            "applications": 1,
+            "reversible": false
+          },
+          "cameraMatrix": {
+            "owner": "libraw",
+            "mode": "embedded-or-libraw-built-in",
+            "applications": 1
+          },
+          "toneMapping": "none",
+          "autoBrighten": false,
+          "decoderOutput": "uint16-normalized-ppm"
+        },
+        "keys": [
+          "type",
+          "requestId",
+          "width",
+          "height",
+          "preview",
+          "decode"
+        ],
+        "previewWidth": 64,
+        "previewHeight": 48,
+        "bitDepth": 8,
+        "previewBytes": 2519
+      },
+      {
+        "workerProcessAndDecodeMs": 101.36940000000004,
+        "width": 64,
+        "height": 48,
+        "tileCount": 1,
+        "maxPayload": 18432,
+        "uniqueRed": 2312,
+        "decode": {
+          "version": 1,
+          "engine": "libraw-dcraw-emu",
+          "workingSpace": "linear-rec2020-d65",
+          "pixelFormat": "rgb16le",
+          "sampleEncoding": "ieee754-binary16",
+          "byteOrder": "little-endian",
+          "rowOrder": "top-down",
+          "blackWhite": {
+            "black": 0,
+            "white": 1,
+            "domain": "libraw-normalized-linear"
+          },
+          "whiteBalance": {
+            "owner": "libraw",
+            "mode": "camera-with-libraw-fallback",
+            "applications": 1,
+            "reversible": false
+          },
+          "cameraMatrix": {
+            "owner": "libraw",
+            "mode": "embedded-or-libraw-built-in",
+            "applications": 1
+          },
+          "toneMapping": "none",
+          "autoBrighten": false,
+          "decoderOutput": "uint16-normalized-ppm"
+        },
+        "keys": [
+          "type",
+          "requestId",
+          "width",
+          "height",
+          "preview",
+          "decode"
+        ],
+        "previewWidth": 64,
+        "previewHeight": 48,
+        "bitDepth": 8,
+        "previewBytes": 2519
+      },
+      {
+        "workerProcessAndDecodeMs": 98.54840000000013,
+        "width": 64,
+        "height": 48,
+        "tileCount": 1,
+        "maxPayload": 18432,
+        "uniqueRed": 2312,
+        "decode": {
+          "version": 1,
+          "engine": "libraw-dcraw-emu",
+          "workingSpace": "linear-rec2020-d65",
+          "pixelFormat": "rgb16le",
+          "sampleEncoding": "ieee754-binary16",
+          "byteOrder": "little-endian",
+          "rowOrder": "top-down",
+          "blackWhite": {
+            "black": 0,
+            "white": 1,
+            "domain": "libraw-normalized-linear"
+          },
+          "whiteBalance": {
+            "owner": "libraw",
+            "mode": "camera-with-libraw-fallback",
+            "applications": 1,
+            "reversible": false
+          },
+          "cameraMatrix": {
+            "owner": "libraw",
+            "mode": "embedded-or-libraw-built-in",
+            "applications": 1
+          },
+          "toneMapping": "none",
+          "autoBrighten": false,
+          "decoderOutput": "uint16-normalized-ppm"
+        },
+        "keys": [
+          "type",
+          "requestId",
+          "width",
+          "height",
+          "preview",
+          "decode"
+        ],
+        "previewWidth": 64,
+        "previewHeight": 48,
+        "bitDepth": 8,
+        "previewBytes": 2519
+      }
+    ],
+    "coverage": "Node worker + real LibRaw subprocess + synthetic DNG; elapsed includes worker startup and test harness file writes, excludes app IPC/UI/cache commit; not highBitDepthReadyMs"
+  },
+  "unavailable": {
+    "hardwareTier": "No named target hardware tier or approved budgets supplied",
+    "firstLegacyPreviewMs": "No full-app file-open-to-present measurement",
+    "highBitDepthReadyMs": "No full-app opt-in decode/cache/upload-to-present measurement",
+    "sliderP95FrameMs": "Synchronous SwiftShader timings exclude UI input and actual presentation",
+    "peakRamBytes": "No all-process-tree RAM capture during real-camera workload",
+    "peakVramBytes": "No GPU-driver peak VRAM capture",
+    "realCameraWorkloads": "No named camera fixture/hardware-tier benchmark"
+  },
+  "releaseVerdict": "BLOCKED: diagnostic collection is not hardware-tier acceptance"
+}

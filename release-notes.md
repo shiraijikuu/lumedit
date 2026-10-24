@@ -1,5 +1,7 @@
 # LumEdit v0.5.0
 
+> **未发布开发补充（2026-10-24）：** 高位深 RAW 底座的严格性能门禁与合成本机诊断已加入源码；现有安装包未更新。真实硬件档位预算、完整发布资产及异常临时文件恢复等仍是发布阻塞项。支持 / 备援 / 阻止范围见 [验收状态](docs/raw-foundation-readiness.md)。下文仍为现有版本说明。
+
 **Local-first Windows photo editor with RAW support, 3D LUT, WebGL2 professional color grading, masks, watermark studio, and lossless export.**
 
 发布日期：2026-09-15

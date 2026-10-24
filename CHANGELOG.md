@@ -1,5 +1,16 @@
 # 更新日志（CHANGELOG）
 
+## 未发布 — 2026-10-24（高位深 RAW 底座验收）
+
+### 新增
+
+- 增加 RAW 性能门禁：命名硬件档位、fixture、完整 telemetry 和显式预算缺失或超限时阻止放行；软件渲染数据不能满足硬件验收。
+- 增加可复现的合成缓存 / CPU PNG16 / 真正 LibRaw / SwiftShader 本机诊断 JSON，以及 [支持、备援与阻止矩阵](docs/raw-foundation-readiness.md)。
+
+### 调整
+
+- 本轮保持未发布：硬件 RAM / VRAM 与端到端时序未验收，完整 matrix 缺 Basic 发布资产，ASAR 检查缺包。没有版本提升、重新打包或发布物变更。
+
 ## v0.5.0（2026-09-15，build 10）
 
 ### 新增

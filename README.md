@@ -1,5 +1,7 @@
 # LumEdit · 光影轻修
 
+> **开发状态（2026-10-24，未发布）：** 可选高位深 RAW 底座已有合成 LibRaw / SwiftShader 验证及严格性能门禁；真实硬件预算、完整发布检查仍阻塞。现有安装包未更新。见 [兼容矩阵与验收状态](docs/raw-foundation-readiness.md)。
+
 > **Local-first photo editing · 本地优先修图**
 > **EN:** A privacy-first Windows desktop editor for RAW, professional color, masks, LUTs and watermarks.
 > **中文：** 一款本地优先、隐私优先，面向 RAW、专业调色、蒙版、LUT 与水印的 Windows 桌面修图工具。
