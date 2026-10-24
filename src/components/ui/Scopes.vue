@@ -12,21 +12,26 @@
       </button>
     </div>
     <canvas ref="canvasRef" class="scope-canvas"></canvas>
+    <div class="scope-readout">
+      <span class="ro-item" :title="t('scope.mean')">{{ t('scope.meanShort') }} {{ meanText }}</span>
+      <span class="ro-item" :title="t('scope.stdDev')">{{ t('scope.stdDevShort') }} {{ stdText }}</span>
+      <span class="ro-item" :title="t('scope.median')">{{ t('scope.medianShort') }} {{ medianText }}</span>
+      <span class="ro-spacer"></span>
+      <span class="ro-item" :class="{ warn: shadowWarn }" :title="t('scope.clipShadow')">
+        {{ t('scope.clipShadowShort') }} {{ shadowText }}
+      </span>
+      <span class="ro-item" :class="{ warn: highlightWarn }" :title="t('scope.clipHighlight')">
+        {{ t('scope.clipHighlightShort') }} {{ highlightText }}
+      </span>
+    </div>
   </div>
 </template>
 
 <script setup lang="ts">
-import { onUnmounted, ref, watch, nextTick } from 'vue';
-import { useEditorStore } from '@/stores/editor';
+import { computed, onUnmounted, ref, watch, nextTick } from 'vue';
 import { t } from '@/i18n';
-import {
-  analyzeBitmap,
-  vectorscopeTargets,
-  type ScopeData,
-  type WaveformGrid,
-} from '@/core/scope/scopes';
-
-const store = useEditorStore();
+import { vectorscopeTargets, type ScopeData, type WaveformGrid } from '@/core/scope/scopes';
+import { createScopeAnalysisConsumer, scopeFrame } from '@/core/analysis/scopeBus';
 
 const MODES = [
   { id: 'waveform', labelKey: 'scope.waveform' },
@@ -39,7 +44,38 @@ const mode = ref<Mode>('waveform');
 const canvasRef = ref<HTMLCanvasElement | null>(null);
 let raf = 0;
 let cached: ScopeData | null = null;
-let cacheToken = 0;
+const setAnalysisVisible = createScopeAnalysisConsumer();
+let analysisObserver: IntersectionObserver | null = null;
+
+watch(
+  canvasRef,
+  (canvas) => {
+    analysisObserver?.disconnect();
+    analysisObserver = null;
+    setAnalysisVisible(false);
+    if (!canvas) return;
+    if (typeof IntersectionObserver === 'undefined') {
+      setAnalysisVisible(true);
+      return;
+    }
+    analysisObserver = new IntersectionObserver((entries) => {
+      setAnalysisVisible(entries.some((entry) => entry.isIntersecting));
+    });
+    analysisObserver.observe(canvas);
+  },
+  { flush: 'post' }
+);
+
+// 明度读数与溢出：数据由 HistogramAnalyzer 在出图时算好，这里只取用（不重算统计）
+const CLIP_WARN = 0.005;
+const analysis = computed(() => scopeFrame.value?.analysis ?? null);
+const meanText = computed(() => Math.round(analysis.value?.lumaStats.mean ?? 0).toString());
+const stdText = computed(() => (analysis.value?.lumaStats.stdDev ?? 0).toFixed(1));
+const medianText = computed(() => Math.round(analysis.value?.lumaStats.median ?? 0).toString());
+const shadowText = computed(() => ((analysis.value?.clip.shadow ?? 0) * 100).toFixed(1) + '%');
+const highlightText = computed(() => ((analysis.value?.clip.highlight ?? 0) * 100).toFixed(1) + '%');
+const shadowWarn = computed(() => (analysis.value?.clip.shadow ?? 0) > CLIP_WARN);
+const highlightWarn = computed(() => (analysis.value?.clip.highlight ?? 0) > CLIP_WARN);
 
 // 在 cols×rows 离屏画布上按密度成像，再整体放大（避免上万 fillRect）
 function gridImage(grid: WaveformGrid, parade: boolean): HTMLCanvasElement {
@@ -127,7 +163,7 @@ function drawGridlines(ctx: CanvasRenderingContext2D, W: number, H: number): voi
 
 function render(): void {
   const canvas = canvasRef.value;
-  if (!canvas || !cached) return;
+  if (!canvas) return;
   const dpr = window.devicePixelRatio || 1;
   const cssW = canvas.clientWidth || 260;
   const cssH = canvas.clientHeight || 120;
@@ -141,6 +177,8 @@ function render(): void {
   ctx.imageSmoothingEnabled = true;
   ctx.fillStyle = '#0a0a0c';
   ctx.fillRect(0, 0, W, H);
+  // 无图 / 上下文丢失：只留空底，不能继续显示上一张的波形
+  if (!cached) return;
 
   if (mode.value === 'vectorscope') {
     const src = vecImage(cached);
@@ -196,23 +234,24 @@ function render(): void {
   }
 }
 
-async function recompute(): Promise<void> {
-  const bitmap = store.previewBitmap;
-  if (!bitmap) return;
-  const token = ++cacheToken;
-  const data = await analyzeBitmap(bitmap);
-  if (token !== cacheToken) return; // 过期结果丢弃
-  cached = data;
-  await nextTick();
+/**
+ * 网格已由 scopeBus 在渲染器出图后算好（readOutputPixels 读的是 currentTexture，
+ * 即**调色后**的结果），这里只是取用 —— 不再自己读 previewBitmap（解码原图）跑一趟
+ * OffscreenCanvas 统计，因此也不需要 cacheToken 那套异步过期丢弃机制。
+ */
+function recompute(): void {
+  const frame = scopeFrame.value;
+  cached = frame ? frame.scopes : null;
   render();
 }
 
 function schedule(): void {
   cancelAnimationFrame(raf);
-  raf = requestAnimationFrame(recompute);
+  raf = requestAnimationFrame(() => nextTick(recompute));
 }
 
-watch(() => store.previewBitmap, schedule, { immediate: true });
+// 调色后输出变化即重算：拖动任何调色滑块，波形 / Parade / 矢量示波器都会跟随
+watch(scopeFrame, schedule, { immediate: true });
 watch(mode, () => requestAnimationFrame(render));
 if (typeof ResizeObserver !== 'undefined') {
   const ro = new ResizeObserver(() => requestAnimationFrame(render));
@@ -221,7 +260,11 @@ if (typeof ResizeObserver !== 'undefined') {
     onCleanup(() => ro.disconnect());
   }, { immediate: true });
 }
-onUnmounted(() => cancelAnimationFrame(raf));
+onUnmounted(() => {
+  cancelAnimationFrame(raf);
+  analysisObserver?.disconnect();
+  setAnalysisVisible(false);
+});
 </script>
 
 <style scoped>
@@ -249,7 +292,8 @@ onUnmounted(() => cancelAnimationFrame(raf));
   background: transparent;
   color: var(--text-2);
   cursor: pointer;
-  transition: all 0.15s ease;
+  /* 不用 transition: all —— 会连带触发不必要的合成；只过渡实际变化的三项 */
+  transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease;
 }
 .scope-tab.active {
   background: var(--accent);
@@ -266,5 +310,24 @@ onUnmounted(() => cancelAnimationFrame(raf));
   border-radius: 8px;
   background: #0a0a0c;
   border: 1px solid var(--line);
+}
+.scope-readout {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 11px;
+  color: var(--text-2);
+  font-variant-numeric: tabular-nums;
+  min-width: 0;
+  overflow: hidden;
+}
+.ro-item {
+  white-space: nowrap;
+}
+.ro-spacer {
+  flex: 1;
+}
+.ro-item.warn {
+  color: #ff6b5e;
 }
 </style>

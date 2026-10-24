@@ -9,7 +9,11 @@
       @click="store.openSessionImage(i)"
     >
       <img :src="it.thumb" alt="" draggable="false" />
-      <button class="rm" :title="t('filmstrip.remove')" @click.stop="store.removeSessionImage(i)">×</button>
+      <button class="rm" :title="t('filmstrip.remove')" @click.stop="store.removeSessionImage(i)">
+        <svg viewBox="0 0 12 12" width="9" height="9" aria-hidden="true">
+          <path d="M2.5 2.5 L9.5 9.5 M9.5 2.5 L2.5 9.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" fill="none" />
+        </svg>
+      </button>
     </div>
   </div>
 </template>
@@ -38,7 +42,8 @@ const store = useEditorStore();
   overflow: hidden;
   border: 2px solid transparent;
   cursor: pointer;
-  background: var(--bg-2);
+  background: rgba(255, 255, 255, 0.06);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
 }
 .thumb img {
   width: 100%;
@@ -56,14 +61,16 @@ const store = useEditorStore();
   width: 16px;
   height: 16px;
   padding: 0;
+  border: none;
   border-radius: 50%;
   background: rgba(0, 0, 0, 0.6);
   color: #fff;
-  font-size: 11px;
-  line-height: 16px;
   display: none;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
 }
 .thumb:hover .rm {
-  display: block;
+  display: flex;
 }
 </style>

@@ -129,6 +129,54 @@ async function main(): Promise<void> {
       await quota.cancelEntry(pending);
       await quota.purge();
     });
+    await check('manifest descriptors are readable for project reopen and carry no paths', async () => {
+      const id = await add();
+      const read = await service.manifestFor(id);
+      assert.deepEqual(read, manifest(id));
+      assert.equal('sourcePath' in read, false, 'a manifest never exposes the original path');
+      await assert.rejects(() => service.manifestFor('missingentry'), /ENOENT|ID mismatch/i);
+      await service.purge();
+      await enable();
+    });
+    await check('pinned entries are skipped by LRU eviction and stay readable', async () => {
+      const cache = new RawCacheService({ cacheDir: path.join(tmp, 'pin-quota'),
+        inspectVolume: async () => 'fixed', now: () => ++now });
+      await cache.configure({ enabled: true, quotaBytes: 1024 * 1024 });
+      const addTo = async (): Promise<string> => {
+        const id = await cache.createEntry();
+        await cache.writeTile(id, tile, payload);
+        await cache.commitManifest(id, manifest(id));
+        return id;
+      };
+      const a = await addTo();
+      const sizeOne = (await cache.usage()).committedBytes;
+      const b = await addTo();
+      await addTo();
+      const lease = await cache.pinEntry(a);
+      assert.equal(lease, a, 'the lease is opaque but round-trips to the pinned entry');
+      const result = await cache.enforceQuota(sizeOne * 2 + 6);
+      assert.deepEqual(result.removed, [b], 'the oldest entry is pinned, so eviction takes the next one');
+      assert.deepEqual(await cache.readTile(a, tile.id), payload);
+      await cache.unpinEntry(lease);
+      await cache.purge();
+    });
+    await check('quota fails closed rather than evicting a pinned entry', async () => {
+      const cache = new RawCacheService({ cacheDir: path.join(tmp, 'pin-limit'),
+        inspectVolume: async () => 'fixed', now: () => ++now });
+      await cache.configure({ enabled: true, quotaBytes: 1024 * 1024 });
+      const id = await cache.createEntry();
+      await cache.writeTile(id, tile, payload);
+      await cache.commitManifest(id, manifest(id));
+      const lease = await cache.pinEntry(id);
+      await cache.pinEntry(id); // reference counted: one unpin must not release the entry
+      await cache.unpinEntry(lease);
+      await assert.rejects(() => cache.enforceQuota(1), /quota exhausted by in-use/i);
+      assert.deepEqual(await cache.readTile(id, tile.id), payload,
+        'the pinned entry survives a rejected quota reduction');
+      await cache.unpinEntry(lease);
+      assert.deepEqual((await cache.enforceQuota(1)).removed, [id], 'the final unpin restores eviction');
+      await cache.purge();
+    });
     await check('manifest metadata is reserved before being added to staging alongside other jobs', async () => {
       const quota = new RawCacheService({ cacheDir: path.join(tmp, 'metadata-quota'), inspectVolume: async () => 'fixed' });
       await quota.configure({ enabled: true, quotaBytes: 12 });

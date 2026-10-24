@@ -33,6 +33,8 @@ export interface ImageMeta {
   format: ImageFormat;
   /** 源文件类型：常规图片或 RAW（RAW 时 format 为内嵌图容器格式） */
   sourceFormat: ImageFormat | 'raw';
+  /** RAW 已用 LibRaw 全分辨率 demosaic（sourceBuffer 即 sRGB PNG） */
+  rawDemosaiced?: boolean;
   cameraText: string | null;
   /** camera-watermark 水印模板使用的原始 EXIF 字段（RAW 无法二次解码时直接复用） */
   cwmMeta: Record<string, unknown>;
@@ -137,7 +139,10 @@ export async function decodeFull(
   // 同 decodeForPreview：Chromium 已自动 EXIF 定向，不再手动旋转（避免双重旋转）。
   // 同样经 Canvas 固化一次行序，保证导出与预览、WebGL 上屏方向一致。
   let workBuffer = buffer;
-  if (meta.sourceFormat === 'raw') {
+  if (meta.rawDemosaiced === true) {
+    // LibRaw 已 demosaic 为全分辨率 sRGB PNG：直接解码，不再提取内嵌 JPEG
+    workBuffer = buffer;
+  } else if (meta.sourceFormat === 'raw') {
     // RAW：重新提取内嵌全尺寸 JPEG（与预览同源，保证导出所见即所得）
     const raw = extractRawPreview(new Uint8Array(buffer));
     if (!raw) throw new Error('RAW 内嵌预览丢失，无法全分辨率解码');
@@ -335,7 +340,7 @@ export async function applyOrientation(
  * 经 OffscreenCanvas 重绘：把源位图固化为标准行序位图（行 0 = 视觉顶部），
  * 保证 WebGL UNPACK_FLIP_Y 行为确定；maxEdge 非空且超出时同步降采样。
  */
-async function redrawBitmap(
+export async function redrawBitmap(
   bitmap: ImageBitmap,
   maxEdge: number | null
 ): Promise<ImageBitmap> {

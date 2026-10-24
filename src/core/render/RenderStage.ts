@@ -21,6 +21,11 @@ export type RenderContext = {
   rawRenderReason?: RawRenderReason;
   /** The input is linear Rec.2020 binary16; pipeline adapts it once to extended sRGB. */
   rawLinearInput?: boolean;
+  /**
+   * 这次渲染的用途。**只影响显示的变换（软打样、色域警告）必须据此跳过导出**，
+   * 否则会把「模拟打印效果」写进成品文件。缺省按 'export' 处理，即最保守、不做显示侧变换。
+   */
+  purpose?: 'preview' | 'export';
 };
 
 export interface RenderStage {

@@ -24,6 +24,10 @@ export interface AnalysisResult {
   /** 辅助规则使用的额外指标 */
   meanLuma: number;
   meanSaturation: number;
+  /** 明度统计量（0~255 口径），供示波器读数与自动判断使用 */
+  lumaStats: { mean: number; stdDev: number; median: number; p5: number; p95: number };
+  /** 溢出比例（0~1）：暗部死黑 / 高光死白，按明度最边缘两档计 */
+  clip: { shadow: number; highlight: number };
 }
 
 const SAMPLE_SIZE = 256;
@@ -60,10 +64,40 @@ function emptyResult(): AnalysisResult {
     isLowContrast: true,
     meanLuma: 0,
     meanSaturation: 0,
+    lumaStats: { mean: 0, stdDev: 0, median: 0, p5: 0, p95: 255 },
+    clip: { shadow: 0, highlight: 0 },
   };
 }
 
-function percentile(hist: Uint32Array, ratio: number): number {
+/** 明度一/二次矩 → 均值和标准差（0~255 口径）。 */
+export function lumaStatsOf(
+  luma: Uint32Array,
+  count: number,
+  sumLuma: number,
+  sumLumaSq: number
+): { mean: number; stdDev: number; median: number; p5: number; p95: number } {
+  if (!count) return { mean: 0, stdDev: 0, median: 0, p5: 0, p95: 255 };
+  const mean = sumLuma / count;
+  const variance = Math.max(0, sumLumaSq / count - mean * mean);
+  return {
+    mean,
+    stdDev: Math.sqrt(variance),
+    median: percentile(luma, 0.5),
+    p5: percentile(luma, 0.05),
+    p95: percentile(luma, 0.95),
+  };
+}
+
+/** 暗部/高光溢出比例：取明度最边缘各两档，避免只统计满值那一个 bin。 */
+export function clipRatioOf(luma: Uint32Array, count: number): { shadow: number; highlight: number } {
+  if (!count) return { shadow: 0, highlight: 0 };
+  const shadow = (luma[0] + luma[1]) / count;
+  const highlight = (luma[254] + luma[255]) / count;
+  return { shadow, highlight };
+}
+
+/** 取直方图的分位值（0~255）。ratio ∈ [0,1]；空直方图返回 0。 */
+export function percentile(hist: Uint32Array, ratio: number): number {
   const total = hist.reduce((sum, n) => sum + n, 0);
   if (!total) return 0;
   const target = total * ratio;
@@ -88,6 +122,7 @@ export function analyzePixels(pixels: Uint8Array | Uint8ClampedArray): AnalysisR
   let sumG = 0;
   let sumB = 0;
   let sumLuma = 0;
+  let sumLumaSq = 0;
   let sumSat = 0;
 
   for (let i = 0; i + 3 < pixels.length; i += 4) {
@@ -106,6 +141,7 @@ export function analyzePixels(pixels: Uint8Array | Uint8ClampedArray): AnalysisR
     sumG += g;
     sumB += b;
     sumLuma += l;
+    sumLumaSq += l * l;
     const max = Math.max(r, g, b);
     const min = Math.min(r, g, b);
     sumSat += max > 0 ? (max - min) / max : 0;
@@ -137,6 +173,8 @@ export function analyzePixels(pixels: Uint8Array | Uint8ClampedArray): AnalysisR
     isLowContrast: contrastScore < 0.45,
     meanLuma: sumLuma / count / 255,
     meanSaturation: sumSat / count,
+    lumaStats: lumaStatsOf(luma, count, sumLuma, sumLumaSq),
+    clip: clipRatioOf(luma, count),
   };
 }
 

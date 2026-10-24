@@ -17,7 +17,7 @@ export interface RawDevelopDependencies {
   cancel: (jobId: string) => Promise<boolean>;
   relocate: (ref: RawDevelopmentRef) => Promise<{ ok: true; locator: RawLocator } | RawDevelopFailure>;
   selectCache?: () => Promise<RawCacheOffer | null>;
-  configureCache?: (config: { enabled: true; token: string; quotaBytes: number }) => Promise<RawCacheUsage>;
+  configureCache?: (config: { enabled: true; token?: string; quotaBytes: number }) => Promise<RawCacheUsage>;
 }
 
 export interface RawDevelopState {
@@ -55,7 +55,8 @@ function refFor(locator: RawLocator, quality: 'fast' | 'high', highBitDepth: boo
  */
 function compatibilityCandidate(ref: RawDevelopmentRef, preview: RawDevelopmentPreview): RawDevelopedSource {
   return {
-    ref: { ...ref, state: 'compatibility', lastPreview: preview, fallbackReason: 'raw-development-compatibility' },
+    // 预览浅拷贝成普通对象，理由同 rebuildRef：响应式代理不能跨进程。
+    ref: { ...ref, state: 'compatibility', lastPreview: { ...preview }, fallbackReason: 'raw-development-compatibility' },
     source: null,
   };
 }
@@ -74,8 +75,10 @@ function actionsFor(code: RawDevelopErrorCode | null): RawDraftAction[] {
 /** Draft-only RAW development state. It deliberately has no editor-store dependency. */
 export function createRawDevelopController(deps: RawDevelopDependencies) {
   const state = reactive<RawDevelopState>({
-    open: false, locator: null, ref: null, quality: 'fast', highBitDepth: false,
-    cacheOffer: null, cacheUsage: null, cacheQuotaBytes: 2 * 1024 * 1024 * 1024, compatibilityPreview: null,
+    open: false, locator: null, ref: null, quality: 'high', highBitDepth: false,
+    // 8 GB and the built-in location: the same defaults as the RAW panel, so the
+    // draft window never asks a question the user has not asked to answer.
+    cacheOffer: null, cacheUsage: null, cacheQuotaBytes: 8 * 1024 * 1024 * 1024, compatibilityPreview: null,
     status: 'idle', failure: null, candidate: null,
   });
   let generation = 0;
@@ -84,8 +87,17 @@ export function createRawDevelopController(deps: RawDevelopDependencies) {
   function rebuildRef(): RawDevelopmentRef | null {
     if (!state.locator) return null;
     const ref = refFor(state.locator, state.quality, state.highBitDepth);
+    // 有界预览必须随参照一起走：缺了它，ready 参照会被归一化成 stale，
+    // 工程保存后重开就只剩一个"需要重新开发"的空壳。
+    // 必须浅拷贝成普通对象：state 里的值是 Vue 响应式代理，直接塞进去会让整个
+    // ref 无法跨进程结构化克隆，解码时报 "An object could not be cloned"。
+    if (state.compatibilityPreview) ref.lastPreview = { ...state.compatibilityPreview };
     state.ref = ref;
     return ref;
+  }
+  /** 跨 IPC 前必须脱掉响应式代理，否则 structuredClone 直接失败。 */
+  function plainRef(ref: RawDevelopmentRef): RawDevelopmentRef {
+    return JSON.parse(JSON.stringify(ref)) as RawDevelopmentRef;
   }
   function setCompatibilityPreview(preview: unknown): boolean {
     const ref = state.ref ?? rebuildRef();
@@ -106,7 +118,7 @@ export function createRawDevelopController(deps: RawDevelopDependencies) {
   }
   function openDraft(locator: RawLocator, preview?: unknown): void {
     generation++;
-    state.open = true; state.locator = locator; state.quality = 'fast'; state.highBitDepth = false;
+    state.open = true; state.locator = locator; state.quality = 'high'; state.highBitDepth = false;
     state.cacheOffer = null; state.cacheUsage = null;
     state.failure = null; state.compatibilityPreview = null; activeJob = null;
     const ref = rebuildRef();
@@ -133,6 +145,18 @@ export function createRawDevelopController(deps: RawDevelopDependencies) {
     const offer = await deps.selectCache();
     if (offer) state.cacheOffer = offer;
   }
+  /**
+   * 默认路径：直接在主进程已解析的位置上启用缓存，不弹选择器、不要令牌。
+   * 只有用户明确「更改位置」时才走 cacheOffer + confirmCacheConsent。
+   */
+  async function ensureCache(): Promise<boolean> {
+    if (!deps.configureCache) return true;
+    if (state.cacheUsage?.enabled) return true;
+    try {
+      state.cacheUsage = await deps.configureCache({ enabled: true, quotaBytes: state.cacheQuotaBytes });
+      return true;
+    } catch { setFailure({ code: 'RAW_CACHE_PERMISSION' }); return false; }
+  }
   async function confirmCacheConsent(): Promise<void> {
     const offer = state.cacheOffer;
     if (!state.highBitDepth || !offer || !deps.configureCache || state.status === 'decoding') return;
@@ -144,7 +168,7 @@ export function createRawDevelopController(deps: RawDevelopDependencies) {
   async function decodeDraft(): Promise<void> {
     const ref = rebuildRef();
     if (!state.open || !ref || !state.highBitDepth || state.status === 'decoding') return;
-    if (deps.configureCache && !state.cacheUsage?.enabled) { setFailure({ code: 'RAW_CACHE_DISABLED' }); return; }
+    if (!(await ensureCache())) return;
     const run = ++generation;
     const jobId = `raw-draft-${run}`;
     activeJob = jobId; state.status = 'decoding'; state.failure = null; state.candidate = null;
@@ -166,7 +190,7 @@ export function createRawDevelopController(deps: RawDevelopDependencies) {
   async function retryDraft(): Promise<void> { await decodeDraft(); }
   async function relocateDraft(): Promise<void> {
     if (!state.ref) return;
-    const relocated = await deps.relocate(state.ref);
+    const relocated = await deps.relocate(plainRef(state.ref));
     if (!relocated.ok) { setFailure(relocated.error); return; }
     state.locator = relocated.locator; state.failure = null; state.candidate = null; state.status = 'idle'; rebuildRef();
   }
@@ -190,7 +214,7 @@ export function createRawDevelopController(deps: RawDevelopDependencies) {
     state.open = false; state.candidate = null; state.failure = null; state.status = 'idle';
     if (jobId) await deps.cancel(jobId).catch(() => false);
   }
-  return { state, openDraft, setCompatibilityPreview, setQuality, setHighBitDepth, chooseCacheLocation, confirmCacheConsent, decodeDraft, setFailure, retryDraft, relocateDraft,
+  return { state, openDraft, setCompatibilityPreview, setQuality, setHighBitDepth, chooseCacheLocation, confirmCacheConsent, ensureCache, decodeDraft, setFailure, retryDraft, relocateDraft,
     chooseCompatibilityPreview, confirmDraft, cancelDraft, actionsForFailure: () => actionsFor(state.failure?.code ?? null) };
 }
 

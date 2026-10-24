@@ -41,6 +41,12 @@ function isAbsoluteNormalized(n: string): boolean {
   return /^([A-Z]:\/|\/\/)/.test(n);
 }
 
+function sidecarPathOfNormalized(n: string): string {
+  const slash = n.lastIndexOf('/');
+  const dot = n.lastIndexOf('.');
+  return (dot > slash ? n.slice(0, dot) : n) + '.XMP';
+}
+
 /** 从用户打开的工程文本里可能引用外部文件的字段 */
 function projectReferencePaths(obj: unknown): string[] {
   const o = obj as {
@@ -79,7 +85,14 @@ export function createFileAccessPolicy(): FileAccessPolicy {
     },
     isReadAllowed(p: string): boolean {
       const n = normalizePath(p);
-      return !!n && isAbsoluteNormalized(n) && readPaths.has(n);
+      if (!n || !isAbsoluteNormalized(n)) return false;
+      if (readPaths.has(n)) return true;
+      // 选择一张照片也等价于授权读取它的同名 XMP sidecar；不授权目录或其它文件名。
+      if (!n.endsWith('.XMP')) return false;
+      for (const granted of readPaths) {
+        if (sidecarPathOfNormalized(granted) === n) return true;
+      }
+      return false;
     },
     isWriteAllowed(p: string): boolean {
       const n = normalizePath(p);

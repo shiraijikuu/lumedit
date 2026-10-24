@@ -101,7 +101,7 @@
         <QualifierSection />
       </CollapseSection>
 
-      <CollapseSection :default-open="false">
+      <CollapseSection ref="gradationCollapseRef" :default-open="false">
         <template #title>{{ t('gradation.title') }}<span class="pro-badge">{{ t('adjust.proBadge') }}</span></template>
         <template #actions>
           <button type="button" class="ghost mini" @click="resetGradation">{{ t('common.reset') }}</button>
@@ -137,7 +137,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref } from 'vue';
+import { nextTick, onMounted, onUnmounted, ref } from 'vue';
 import { defaultEditParams, linearCurve, pickPresetParams } from '@/types/EditParams';
 import { useEditorStore } from '@/stores/editor';
 import { usePresetStore } from '@/stores/presets';
@@ -158,6 +158,21 @@ import ToneRollSection from './color/ToneRollSection.vue';
 const store = useEditorStore();
 const presetStore = usePresetStore();
 const saveName = ref('');
+
+// AI 智能蒙版应用后：自动展开「局部蒙版」分组并滚动定位到刚生成的 AI 层
+const gradationCollapseRef = ref<InstanceType<typeof CollapseSection> | null>(null);
+function onGradationApplied(): void {
+  gradationCollapseRef.value?.setOpen(true);
+  // 分组 v-show 展开后再滚动定位到处于选中态的 AI 蒙版 chip
+  void nextTick(() => {
+    setTimeout(() => {
+      const root = (gradationCollapseRef.value as unknown as { $el?: HTMLElement } | null)?.$el;
+      root?.querySelector?.('.mask-chip.active')?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    }, 90);
+  });
+}
+onMounted(() => window.addEventListener('lumedit:gradation-applied', onGradationApplied));
+onUnmounted(() => window.removeEventListener('lumedit:gradation-applied', onGradationApplied));
 
 function onAutoEnhanceSwitch(on: boolean): void {
   if (!on) store.resetAutoEnhance();

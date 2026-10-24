@@ -9,6 +9,7 @@ import {
 } from '../gpuUtils';
 import { acquireTarget, releaseTarget } from '../texturePool';
 import { bakeCurveLut, CURVE_LUT_SIZE, isIdentityCurve } from '../curveLut';
+import { isIdentityToneCurve } from '../parametricCurve';
 
 const VERT = /* glsl */ `#version 300 es
 in vec2 aPos;
@@ -65,9 +66,10 @@ export class CurveStage implements RenderStage {
   }
 
   private uploadLut(gl: WebGL2RenderingContext, params: EditParams): void {
-    const key = JSON.stringify(params.curve);
+    // key 必须把参数化曲线也算进去：否则改了分区滑块但控制点没变 → LUT 不重传 → 界面无反应
+    const key = `${JSON.stringify(params.curve)}|${JSON.stringify(params.toneCurve)}`;
     if (this.lutTex && key === this.lutKey) return;
-    const data = bakeCurveLut(params.curve);
+    const data = bakeCurveLut(params.curve, params.toneCurve);
     if (!this.lutTex) {
       this.lutTex = gl.createTexture();
       gl.bindTexture(gl.TEXTURE_2D, this.lutTex);
@@ -88,7 +90,8 @@ export class CurveStage implements RenderStage {
   }
 
   execute(input: WebGLTexture, params: EditParams, ctx: RenderContext): WebGLTexture {
-    if (isIdentityCurve(params.curve)) return input; // 恒等直通
+    // 恒等直通：手绘曲线与参数化曲线都为恒等时才短路（只判前者会漏掉只动了分区的情况）
+    if (isIdentityCurve(params.curve) && isIdentityToneCurve(params.toneCurve)) return input;
     const gl = ctx.gl;
     this.ensure(gl);
     this.uploadLut(gl, params);

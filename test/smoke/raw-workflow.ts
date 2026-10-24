@@ -86,6 +86,34 @@ async function main() {
   await workflow.purge();
   assert.equal(workflow.state.reclaimedBytes, 2400);
   assert.equal(workflow.state.status, 'disabled');
-  console.log('RAW_WORKFLOW_PASS migration, consent, capacity/error fallback, progress, disable race, reclaimed bytes');
+
+  // 默认位置路径：不选目录、不带令牌也能启用。这是普通 RAW 打开走的那条路，
+  // 之前它会被 RAW_CACHE_CONFIRMATION_REQUIRED 挡住。
+  {
+    const seen: Array<{ token?: string }> = [];
+    let requestedQuality = '';
+    const direct = new RawWorkflow({
+      select: async () => { throw new Error('the default path must never open a picker'); },
+      configure: async (config) => { seen.push({ token: config.token }); return { ...usage, enabled: config.enabled }; },
+      usage: async () => usage,
+      purge: async () => ({ reclaimedBytes: 0 }),
+      decode: async (_jobId, request) => {
+        requestedQuality = request.quality ?? '';
+        return { ok: true, preview: { png: new ArrayBuffer(0), width: 1, height: 1 },
+          source: { state: 'ready', manifest: manifest as any, decode: {} as any } };
+      },
+      cancel: async () => true,
+      settings: async () => ({ quotaBytes: 8 * 1024 ** 3, location: '/appdata/raw/raw-v1',
+        builtIn: true, defaultQuotaBytes: 8 * 1024 ** 3, usage }),
+    });
+    await direct.enable(8 * 1024 ** 3, '/authorized/source.dng');
+    assert.equal(direct.state.enabled, true, 'enable works without a prior location pick');
+    assert.equal(direct.state.status, 'ready');
+    assert.equal(seen.length, 1);
+    assert.equal(seen[0].token, undefined, 'the default path sends no confirmation token');
+    assert.equal(direct.state.location, '/appdata/raw/raw-v1', 'location is read back from settings');
+    assert.equal(requestedQuality, 'high', 'default decode quality is high');
+  }
+  console.log('RAW_WORKFLOW_PASS migration, consent, capacity/error fallback, progress, disable race, reclaimed bytes, default location');
 }
 main().catch(error => { console.error(error); process.exitCode = 1; });

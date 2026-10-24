@@ -1,8 +1,22 @@
 /// <reference types="vite/client" />
 import type { RawHighBitDepthRequest, RawHighBitDepthResponse } from './core/raw/rawDecodeTypes';
-import type { RawCacheConsent, RawCacheOffer, RawCacheUsage } from './core/raw/rawWorkflow';
+import type { RawCacheConsent, RawCacheOffer, RawCacheSettingsView, RawCacheUsage } from './core/raw/rawWorkflow';
 import type { RawDevelopmentRef } from './core/raw/rawDevelopment';
 import type { RawLocator, RawDevelopResponse, RawDraftDecodeRequest, RawDraftDecodeResponse } from './core/raw/rawDecodeTypes';
+
+import type {
+  DiagnosticIssue,
+  DataInfo,
+  ModelDescriptorDTO,
+  ModelIndexDTO,
+  ModelRecordDTO,
+  PluginManifest,
+  ScannedPlugin,
+  StorageUsage,
+  StoreManifest,
+  StorePlugin,
+} from './shared/pluginTypes';
+import type { RawFrameRequest } from './core/image/rawFrame';
 
 export {};
 
@@ -44,7 +58,6 @@ declare module '*?raw' {
 export interface OpenImageResult {
   path: string;
   name: string;
-  buffer: ArrayBuffer;
 }
 
 // 用户自建 LUT 库记录
@@ -77,6 +90,17 @@ export interface LumeditAPI {
     configure(config: RawCacheConsent): Promise<RawCacheUsage>;
     usage(): Promise<RawCacheUsage>;
     purge(): Promise<{ reclaimedBytes: number }>;
+    /** Enable at the built-in (or previously saved) location. No picker, no token. */
+    enableDefault(quotaBytes?: number): Promise<RawCacheUsage>;
+    setQuota(quotaBytes: number): Promise<RawCacheUsage>;
+    /** Move back to the built-in location, discarding the cache left elsewhere. */
+    resetLocation(): Promise<RawCacheUsage>;
+    settings(): Promise<RawCacheSettingsView>;
+    /** Pins a committed entry against quota eviction; returns an opaque lease. */
+    pin(entryId: string): Promise<string>;
+    unpin(lease: string): Promise<void>;
+    /** Tile descriptors only; grants no read authority and contains no path. */
+    manifest(entryId: string): Promise<import('./core/raw/rawTypes').RawSourceManifest>;
   };
   cancelRawHighBitDepth: (jobId: string) => Promise<boolean>;
   readRawTile: (entryId: string, tileId: string) => Promise<Uint8Array>;
@@ -95,6 +119,18 @@ export interface LumeditAPI {
     remove: (id: string) => Promise<UserLutRecord[]>;
   };
   readBuffer: (path: string) => Promise<ArrayBuffer>;
+  decodeRawFull: (
+    rawPath: string,
+    quality?: 'fast' | 'high',
+    frame?: RawFrameRequest | null
+  ) => Promise<{
+    ok: boolean;
+    png?: ArrayBuffer;
+    width?: number;
+    height?: number;
+    error?: string;
+  }>;
+  onRawProgress: (cb: (v: { phase: string; ratio: number }) => void) => () => void;
   presets: {
     list: () => Promise<{ id: string; name: string; createdAt: number; params: unknown }[]>;
     save: (name: string, params: unknown) => Promise<{ id: string; name: string; createdAt: number; params: unknown }[]>;
@@ -104,12 +140,39 @@ export interface LumeditAPI {
   session: {
     load: () => Promise<{ path: string; name: string; buffer: ArrayBuffer; params: unknown } | null>;
     save: (payload: { imagePath: string; imageName: string; params: unknown }) => Promise<void>;
+    peek: () => Promise<{ path: string; name: string } | null>;
+    clear: () => Promise<void>;
   };
   recent: {
     list: () => Promise<{ path: string; name: string; at: number }[]>;
     push: (path: string, name: string) => Promise<{ path: string; name: string; at: number }[]>;
     open: (index: number) => Promise<{ path: string; name: string; buffer: ArrayBuffer } | null>;
   };
+  // AI 风格匹配（语义向量）
+  styleMatch: (text: string) => Promise<{ key: string; label: string; score: number } | null>;
+  styleMatchTopN: (text: string, n: number) => Promise<{ key: string; label: string; score: number }[]>;
+  // AI 修图助手
+  parseEditPlan: (text: string) => Promise<{
+    globalStyle: string | null;
+    regionalAdjusts: {
+      region: { key: string; label: string; labelEn: string; point: { x: number; y: number }; inverse?: boolean };
+      adjustments: { field: string; value: number }[];
+    }[];
+    rawInput: string;
+  } | null>;
+  isComplexInstruction: (text: string) => Promise<boolean>;
+  // LLM 修图助手（本地大模型）
+  llmParseEditInstruction: (instruction: string) => Promise<{
+    globalStyle: Record<string, string>;
+    regions: Array<{
+      description: string;
+      adjustments: Record<string, string>;
+    }>;
+    /** 要跑的 AI 功能（降噪/超分/锐化/抠图/移除），与区域调色可同时出现 */
+    ops: Array<{ op: string; strength?: number; background?: string }>;
+    /** 确定性动作（几何/一键优化/滤镜/追色/导出/重置） */
+    actions: Array<{ action: string; value?: string; strength?: number; size?: number }>;
+  } | null>;
   saveBuffer: (
     defaultName: string,
     filters: { name: string; extensions: string[] }[],
@@ -149,10 +212,110 @@ export interface LumeditAPI {
   cwmApply: (result: CwmApplyResult) => Promise<void>;
   cwmCancel: () => Promise<void>;
   cwmComposeResult: (result: { buffer: ArrayBuffer; width: number; height: number }) => Promise<void>;
+
+  // 数据目录 / 插件 / AI 模型（插件化 AI）
+  data: {
+    info: () => Promise<DataInfo>;
+    usage: () => Promise<StorageUsage>;
+    openDir: (sub?: string) => Promise<{ ok: boolean }>;
+    pickCustom: () => Promise<string | null>;
+    setCustom: (dir: string) => Promise<{ ok: boolean; error?: string }>;
+    clearModels: () => Promise<number>;
+  };
+  plugins: {
+    scan: () => Promise<ScannedPlugin[]>;
+    diagnose: () => Promise<DiagnosticIssue[]>;
+    fetchStore: (url: string) => Promise<StoreManifest>;
+    install: (
+      remote: StorePlugin
+    ) => Promise<{ ok: boolean; manifest: PluginManifest; dir: string }>;
+    uninstall: (id: string) => Promise<{ ok: boolean }>;
+    repair: (
+      remote: StorePlugin
+    ) => Promise<{
+      ok: boolean;
+      repaired: boolean;
+      issues: DiagnosticIssue[];
+      manifest?: PluginManifest;
+    }>;
+  };
+  models: {
+    list: () => Promise<ModelIndexDTO>;
+    isDownloaded: (key: string) => Promise<boolean>;
+    download: (desc: ModelDescriptorDTO) => Promise<{ key: string; record: ModelRecordDTO }>;
+    remove: (key: string) => Promise<{ ok: boolean }>;
+    arrayBuffer: (key: string) => Promise<ArrayBuffer>;
+    onProgress: (
+      cb: (ev: { featureId: string; ratio: number; received: number; total: number }) => void
+    ) => () => void;
+  };
+  // 原生像素 AI（主进程 onnxruntime-node + sharp）
+  aiNative: {
+    process: (payload: {
+      requestId?: string;
+      input: ArrayBuffer | Uint8Array;
+      ops: Array<{
+        feature: 'masking' | 'portrait-matting' | 'denoise' | 'super-res' | 'inpaint' | 'sharpen' | 'depth' | 'subject' | 'face-parsing';
+        strength?: number;
+        scale?: 1 | 2 | 4;
+        longEdge?: number;
+        background?: 'transparent' | 'white' | 'black' | 'blur';
+        mask?: ArrayBuffer | Uint8Array;
+        points?: Array<{ x: number; y: number; label: 1 | 0 }>;
+      }>;
+    }) => Promise<
+      | {
+          ok: true;
+          buffer: ArrayBuffer;
+          mime: string;
+          width: number;
+          height: number;
+          channels: number;
+          score?: number;
+          /** face-parsing：人脸几何与覆盖率 */
+          face?: {
+            rect?: [number, number, number, number];
+            skin: number;
+            fine: number;
+            face: number;
+            cropped: boolean;
+            /** 人脸框来源：yunet=检测模型，centroid=质心估框兜底，none=未定位 */
+            detector: 'yunet' | 'centroid' | 'none';
+            /** YuNet 检测置信度 */
+            detectScore?: number;
+            /** 人脸占画幅宽度比例（用于提示"人脸过小"） */
+            faceWidthRatio?: number;
+            /** 5 关键点，归一化 0..1：右眼/左眼/鼻尖/右嘴角/左嘴角 */
+            landmarks?: number[];
+          };
+        }
+      | { ok: false; error: string }
+    >;
+    cancel: () => Promise<{ ok: boolean }>;
+    features: () => Promise<{ backend: string; features: string[] }>;
+    onProgress: (
+      cb: (ev: {
+        requestId?: string;
+        phase: 'load' | 'process' | 'tile';
+        feature: string;
+        ratio: number;
+        message?: string;
+      }) => void
+    ) => () => void;
+  };
+  /** MCP 桥接开关（外部智能体接入）：默认关闭，开启后本机回环端口才监听 */
+  mcp?: {
+    status: () => Promise<{ enabled: boolean; port: number; listening: boolean; configPath: string }>;
+    setEnabled: (on: boolean) => Promise<{ enabled: boolean; port: number; token: string }>;
+  };
 }
 
 declare global {
   interface Window {
     api: LumeditAPI;
   }
+  // 构建期注入（vite.config.ts 按 LUMEDIT_TIER 区分 AI 自用版 / 无 AI 纯净版）
+  const __APP_TIER__: 'ai' | 'basic';
+  const __APP_VERSION__: string;
+  const __APP_BUILD__: number;
 }

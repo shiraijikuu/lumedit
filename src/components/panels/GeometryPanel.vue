@@ -1,5 +1,11 @@
 <template>
   <div>
+    <div v-if="store.meta?.sourceFormat === 'raw' && !store.meta?.rawDemosaiced" class="panel-section">
+      <button class="primary" style="width: 100%" :disabled="store.rawBusy" @click="store.upgradeRawToFull()">
+        {{ store.rawBusy ? t('raw.upgrading') : t('geometry.loadRawFull') }}
+      </button>
+      <p v-if="store.rawError" class="raw-fail-hint">{{ store.rawError }}</p>
+    </div>
     <div class="panel-section">
       <div class="panel-title">
         {{ t('geometry.cropRatio') }}
@@ -95,6 +101,13 @@ function onAngle(v: number): void {
 </script>
 
 <style scoped>
+.raw-fail-hint {
+  margin: 8px 0 0;
+  font-size: 11px;
+  line-height: 1.45;
+  color: #ff8080;
+  word-break: break-word;
+}
 .chip-wrap {
   display: flex;
   flex-wrap: wrap;

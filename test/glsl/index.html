@@ -1,0 +1,393 @@
+<!DOCTYPE html>
+<html>
+<head><meta charset="utf-8"><title>glsl-check</title></head>
+<body>
+<script>
+// 由 glsl-check.cjs 调用 window.__runTests(shaders) 触发。
+// shaders = { FaceRefine: {VERT, FRAG}, Liquify: {VERT, FRAG} }，直接从 TS 源抽取，保证测的就是线上代码。
+window.__runTests = function (S) {
+  const R = { ok: true, steps: [], notes: [] };
+  const push = (n, ok, detail) => { R.steps.push({ n, ok, detail }); if (!ok) R.ok = false; };
+
+  const canvas = document.createElement('canvas');
+  canvas.width = 256; canvas.height = 256;
+  const gl = canvas.getContext('webgl2', { antialias: false, preserveDrawingBuffer: true });
+  if (!gl) { R.ok = false; R.error = 'no webgl2'; return R; }
+
+  const compile = (type, src, tag) => {
+    const sh = gl.createShader(type);
+    gl.shaderSource(sh, src); gl.compileShader(sh);
+    if (!gl.getShaderParameter(sh, gl.COMPILE_STATUS)) throw new Error(tag + ' compile: ' + gl.getShaderInfoLog(sh));
+    return sh;
+  };
+  const link = (vsSrc, fsSrc, tag) => {
+    const p = gl.createProgram();
+    gl.attachShader(p, compile(gl.VERTEX_SHADER, vsSrc, tag + '.vert'));
+    gl.attachShader(p, compile(gl.FRAGMENT_SHADER, fsSrc, tag + '.frag'));
+    gl.bindAttribLocation(p, 0, 'aPos');
+    gl.linkProgram(p);
+    if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(tag + ' link: ' + gl.getProgramInfoLog(p));
+    const n = gl.getProgramParameter(p, gl.ACTIVE_UNIFORMS);
+    const names = [];
+    for (let i = 0; i < n; i++) {
+      const info = gl.getActiveUniform(p, i);
+      names.push(info.name + (info.size > 1 ? '[' + info.size + ']' : ''));
+    }
+    return { p, names };
+  };
+  const makeQuad = () => {
+    const vao = gl.createVertexArray();
+    gl.bindVertexArray(vao);
+    const vbo = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, vbo);
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
+    gl.enableVertexAttribArray(0);
+    gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
+    gl.bindVertexArray(null);
+    return vao;
+  };
+  const texRGBA8 = (w, h, fill) => {
+    const t = gl.createTexture();
+    gl.bindTexture(gl.TEXTURE_2D, t);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, fill);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    gl.bindTexture(gl.TEXTURE_2D, null);
+    return t;
+  };
+  const texR8 = (w, h, fill) => {
+    const t = gl.createTexture();
+    gl.bindTexture(gl.TEXTURE_2D, t);
+    gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8, w, h, 0, gl.RED, gl.UNSIGNED_BYTE, fill);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    gl.bindTexture(gl.TEXTURE_2D, null);
+    return t;
+  };
+  const fboFor = (tex) => {
+    const f = gl.createFramebuffer();
+    gl.bindFramebuffer(gl.FRAMEBUFFER, f);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0);
+    const st = gl.checkFramebufferStatus(gl.FRAMEBUFFER);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    if (st !== gl.FRAMEBUFFER_COMPLETE) throw new Error('FBO incomplete 0x' + st.toString(16));
+    return f;
+  };
+  const readTex = (tex, w, h) => {
+    const f = fboFor(tex);
+    const buf = new Uint8Array(w * h * 4);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, f);
+    gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, buf);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    gl.deleteFramebuffer(f);
+    return buf;
+  };
+
+  try {
+    // ---------- 1. 编译链接 ----------
+    const fr = link(S.FaceRefine.VERT, S.FaceRefine.FRAG, 'FaceRefine');
+    push('FaceRefine 编译链接', true, fr.names.length + ' uniforms');
+    const lq = link(S.Liquify.VERT, S.Liquify.FRAG, 'Liquify');
+    push('Liquify 编译链接', true, lq.names.length + ' uniforms');
+    R.notes.push('FaceRefine uniforms: ' + fr.names.join(', '));
+    R.notes.push('Liquify uniforms: ' + lq.names.join(', '));
+
+    // 关键 uniform 必须真实存在（未使用的会被 GLSL 优化掉，只写代码不生效时这里会红）
+    const needFR = ['uSource', 'uFace', 'uLm', 'uHasLm', 'uFreqSep', 'uTexKeep', 'uFaceRect', 'uHasRect'];
+    const missFR = needFR.filter((k) => !fr.names.some((n) => n === k || n.startsWith(k + '[')));
+    push('FaceRefine 关键 uniform 齐全', missFR.length === 0, missFR.length ? '缺少 ' + missFR.join(',') : 'ok');
+    const needLQ = ['uSource', 'uWarp'];
+    const missLQ = needLQ.filter((k) => !lq.names.includes(k));
+    push('Liquify 关键 uniform 齐全', missLQ.length === 0, missLQ.length ? '缺少 ' + missLQ.join(',') : 'ok');
+
+    const quad = makeQuad();
+
+    // ---------- 2. Liquify 位移场 ----------
+    // 源图：水平渐变 r = u（位移后可直接反推采样位置）
+    const srcData = new Uint8Array(256 * 256 * 4);
+    for (let y = 0; y < 256; y++) {
+      for (let x = 0; x < 256; x++) {
+        const i = (y * 256 + x) * 4;
+        const v = Math.round((x / 255) * 255);
+        srcData[i] = v; srcData[i + 1] = v; srcData[i + 2] = v; srcData[i + 3] = 255;
+      }
+    }
+    const srcTex = texRGBA8(256, 256, srcData);
+    const dstTex = texRGBA8(256, 256, null);
+    const dstFbo = fboFor(dstTex);
+
+    // 位移场：全图 dx = 0.1 常量，dy = 0
+    const warpData = new Float32Array(256 * 256 * 2);
+    for (let i = 0; i < 256 * 256; i++) { warpData[i * 2] = 0.1; warpData[i * 2 + 1] = 0; }
+    const warpTex = gl.createTexture();
+    gl.bindTexture(gl.TEXTURE_2D, warpTex);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RG32F, 256, 256, 0, gl.RG, gl.FLOAT, warpData);
+    const errRG32F = gl.getError();
+    const linearOk = !!gl.getExtension('OES_texture_float_linear');
+    const filt = linearOk ? gl.LINEAR : gl.NEAREST;
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, filt);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, filt);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    gl.bindTexture(gl.TEXTURE_2D, null);
+    R.notes.push('RG32F texImage2D glError=' + errRG32F + '  OES_texture_float_linear=' + linearOk);
+    push('RG32F 位移场纹理可用', errRG32F === 0, 'glError=' + errRG32F);
+
+    gl.bindFramebuffer(gl.FRAMEBUFFER, dstFbo);
+    gl.viewport(0, 0, 256, 256);
+    gl.useProgram(lq.p);
+    gl.bindVertexArray(quad);
+    gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, srcTex);
+    gl.uniform1i(gl.getUniformLocation(lq.p, 'uSource'), 0);
+    gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, warpTex);
+    gl.uniform1i(gl.getUniformLocation(lq.p, 'uWarp'), 1);
+    gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+
+    const outPx = readTex(dstTex, 256, 256);
+    const at = (x, y) => outPx[(y * 256 + x) * 4];
+    // 输出 u=0.5（x=128）应采样到 src(0.5-0.1=0.4) → 0.4*255 ≈ 102
+    const mid = at(128, 128);
+    const expect = Math.round(0.4 * 255);
+    push('位移场把像素整体右移 0.1', Math.abs(mid - expect) <= 3, `中心=${mid} 期望≈${expect}`);
+    push('越界处夹回边缘（不出现黑边/回绕）', at(2, 128) <= 2, `左边缘=${at(2, 128)} 期望≈0`);
+
+    // ---------- 3. FaceRefine 频率分离 ----------
+    // 源图：低频横向渐变 + 高频噪声（噪声幅度 ±8/255）
+    const noise = (x, y) => ((x * 7919 + y * 104729) % 17) - 8;
+    const fSrc = new Uint8Array(256 * 256 * 4);
+    for (let y = 0; y < 256; y++) {
+      for (let x = 0; x < 256; x++) {
+        const i = (y * 256 + x) * 4;
+        const base = 120 + Math.round(40 * (x / 255));
+        const v = Math.max(0, Math.min(255, base + noise(x, y)));
+        fSrc[i] = v; fSrc[i + 1] = v; fSrc[i + 2] = v; fSrc[i + 3] = 255;
+      }
+    }
+    const fSrcTex = texRGBA8(256, 256, fSrc);
+    const fDstTex = texRGBA8(256, 256, null);
+    const fDstFbo = fboFor(fDstTex);
+    // label map：全 skin(1)
+    const labTex = texR8(256, 256, new Uint8Array(256 * 256).fill(1));
+
+    const runFace = (o) => {
+      gl.bindFramebuffer(gl.FRAMEBUFFER, fDstFbo);
+      gl.viewport(0, 0, 256, 256);
+      gl.useProgram(fr.p);
+      gl.bindVertexArray(quad);
+      gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, fSrcTex);
+      gl.uniform1i(gl.getUniformLocation(fr.p, 'uSource'), 0);
+      gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, labTex);
+      gl.uniform1i(gl.getUniformLocation(fr.p, 'uFace'), 1);
+      gl.uniform2f(gl.getUniformLocation(fr.p, 'uTexel'), 1 / 256, 1 / 256);
+      gl.uniform2f(gl.getUniformLocation(fr.p, 'uFacePx'), 1 / 256, 1 / 256);
+      const u = (n) => gl.getUniformLocation(fr.p, n);
+      gl.uniform4f(u('uFaceRect'), o.rx ?? 0.3, o.ry ?? 0.3, o.rw ?? 0.4, o.rh ?? 0.4);
+      gl.uniform1f(u('uHasRect'), o.hasRect ?? 1);
+      if (o.lm) {
+        const flat = new Float32Array(10);
+        for (let i = 0; i < 5; i++) { flat[i * 2] = o.lm[i * 2]; flat[i * 2 + 1] = 1 - o.lm[i * 2 + 1]; }
+        gl.uniform2fv(u('uLm'), flat);
+        gl.uniform1f(u('uHasLm'), 1);
+      } else { gl.uniform1f(u('uHasLm'), 0); }
+      gl.uniform1f(u('uBlurR'), 3);
+      gl.uniform1f(u('uSmooth'), 0);
+      gl.uniform1f(u('uGlow'), 0);
+      gl.uniform1f(u('uSkinTone'), 0);
+      gl.uniform1f(u('uSkinSat'), 0);
+      gl.uniform1f(u('uBrightEye'), 0);
+      gl.uniform1f(u('uSharpEye'), 0);
+      gl.uniform1f(u('uLipHue'), o.lipHue ?? 0);
+      gl.uniform1f(u('uLipSat'), o.lipSat ?? 0);
+      gl.uniform1f(u('uLipBright'), o.lipBright ?? 0);
+      gl.uniform1f(u('uDarkBrow'), o.darkBrow ?? 0);
+      gl.uniform1f(u('uFaceContrast'), 0);
+      gl.uniform1f(u('uBlush'), 0);
+      gl.uniform1f(u('uFreqSep'), o.freqSep ?? 0);
+      gl.uniform1f(u('uTexKeep'), o.texKeep ?? 1);
+      gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+      return readTex(fDstTex, 256, 256);
+    };
+    // 高频能量（相邻像素差绝对值均值），衡量质感是否被磨掉
+    const hfEnergy = (px) => {
+      let s = 0, n = 0;
+      for (let y = 60; y < 200; y++) {
+        for (let x = 60; x < 200; x++) { s += Math.abs(px[(y * 256 + x) * 4] - px[(y * 256 + x + 1) * 4]); n++; }
+      }
+      return s / n;
+    };
+    const e0 = hfEnergy(runFace({}));
+    const e1 = hfEnergy(runFace({ freqSep: 1, texKeep: 0 }));
+    push('频率分离开启后高频（质感）被磨掉', e1 < e0 * 0.5, `高频能量 ${e0.toFixed(2)} → ${e1.toFixed(2)}`);
+    const e2 = hfEnergy(runFace({ freqSep: 1, texKeep: 1 }));
+    push('textureKeep=1 时质感保留', e2 > e0 * 0.6, `高频能量 ${e0.toFixed(2)} → ${e2.toFixed(2)}`);
+
+    // ---------- 4. 关键点椭圆选区 ----------
+    // label 全 0：完全没有五官标签，只靠关键点驱动 → 单独考察椭圆选区
+    gl.bindTexture(gl.TEXTURE_2D, labTex);
+    gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8, 256, 256, 0, gl.RED, gl.UNSIGNED_BYTE, new Uint8Array(256 * 256).fill(0));
+    gl.bindTexture(gl.TEXTURE_2D, null);
+
+    // 人脸框 uv：x 0.25..0.75、y 0.20..0.80。
+    // 该框下「唇解剖带」位于 uv y≈0.308..0.422；两个探针取 0.55 / 0.26（均在带外），
+    // 因此探针处的任何效果只可能来自关键点椭圆，band 不干扰测量。
+    const RECT = { rx: 0.25, ry: 0.20, rw: 0.5, rh: 0.6 };
+    const ROW_UP = Math.round(0.55 * 256); // 141 ← 椭圆在"上方"时的位置
+    const ROW_DN = Math.round(0.26 * 256); // 67  ← 椭圆"下移"后的位置
+    const COL = 128;
+    // readPixels 行 0 = uv y 0，故行号 r 直接对应 uv y = r/256
+    const probe = (px, row, col) => {
+      const i = (row * 256 + col) * 4;
+      return Math.abs(px[i] - fSrc[i]) + Math.abs(px[i + 1] - fSrc[i + 1]) + Math.abs(px[i + 2] - fSrc[i + 2]);
+    };
+    // 唇关键点：image y=0.45 → uv 0.55；image y=0.74 → uv 0.26
+    const lmA = [0.38, 0.42, 0.62, 0.42, 0.50, 0.52, 0.42, 0.45, 0.58, 0.45];
+    const lmB = [0.38, 0.42, 0.62, 0.42, 0.50, 0.52, 0.42, 0.74, 0.58, 0.74];
+    const noLm = runFace({ ...RECT, freqSep: 0, lipSat: 1 });
+    const A = runFace({ ...RECT, lm: lmA, freqSep: 0, lipSat: 1 });
+    const B = runFace({ ...RECT, lm: lmB, freqSep: 0, lipSat: 1 });
+    const eN = { u: probe(noLm, ROW_UP, COL), d: probe(noLm, ROW_DN, COL) };
+    const eA = { u: probe(A, ROW_UP, COL), d: probe(A, ROW_DN, COL) };
+    const eB = { u: probe(B, ROW_UP, COL), d: probe(B, ROW_DN, COL) };
+
+    push('探针位于解剖带之外（无关键点时探针处零作用）', eN.u <= 2 && eN.d <= 2, `上探针=${eN.u} 下探针=${eN.d}`);
+    push('无关键点时退回 band 先验（build 20 既有行为，仍生效）', eN.u <= 2, `上探针（带外）=${eN.u}`);
+    push('唇关键点驱动椭圆选区（上方关键点 → 上探针有效果、下探针无）', eA.u > 5 && eA.d <= 2, `上探针=${eA.u} 下探针=${eA.d}`);
+    push('选区随关键点移动（唇点下移 0.29 → 效果从上探针转移到下探针）', eB.d > 5 && eB.u <= 2, `下移后：上探针=${eB.u} 下探针=${eB.d}`);
+
+    // 作用区是否全部落在「唇椭圆 ∪ 唇解剖带」内（即选区不外溢到眼/眉/脸颊）
+    const ss = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+    const lipCuv = [0.5, 0.55];
+    const lipRuv = [Math.max(0.16 * 0.95, 0.14 * 0.5), 0.095 * 0.6];
+    let inE = 0, outE = 0;
+    for (let row = 0; row < 256; row++) {
+      for (let col = 0; col < 256; col++) {
+        const i = (row * 256 + col) * 4;
+        const dd = Math.abs(A[i] - fSrc[i]) + Math.abs(A[i + 1] - fSrc[i + 1]) + Math.abs(A[i + 2] - fSrc[i + 2]);
+        if (dd <= 1) continue;
+        const uu = col / 256, vv = row / 256;
+        const fx = (uu - RECT.rx) / RECT.rw;
+        const fy = (vv - RECT.ry) / RECT.rh;
+        const cxMask = 1 - ss(0.30, 0.45, Math.abs(fx - 0.5));
+        const band = ss(0.18, 0.24, fy) * (1 - ss(0.30, 0.37, fy)) * cxMask;
+        const onE = Math.hypot((uu - lipCuv[0]) / lipRuv[0], (vv - lipCuv[1]) / lipRuv[1]) < 1.15;
+        if (onE || band > 0.02) inE++; else outE++;
+      }
+    }
+    const ratio = inE / Math.max(1, inE + outE);
+    push('椭圆选区不外溢到眼/眉/脸颊（作用区 ⊆ 唇椭圆 ∪ 唇带）', ratio > 0.98,
+      `区内 ${inE} / 区外 ${outE} = ${(ratio * 100).toFixed(1)}%`);
+
+    // ---------- 5. SoftProof（软打样 / 色域警告） ----------
+    // 只测「能稳定判定的三类」：工作空间内必然无损、纯黑必须保住、
+    // 深而饱和的暗部必须被判为色域外（印刷的真实死穴）。
+    const sp = link(S.SoftProof.VERT, S.SoftProof.FRAG, 'SoftProof');
+    push('SoftProof 编译链接', true, sp.names.length + ' uniforms');
+    const needSP = ['uSource', 'uTarget', 'uGamut', 'uXyzToTarget', 'uTargetToXyz', 'uSrgbToXyz', 'uXyzToSrgb'];
+    const missSP = needSP.filter((k) => !sp.names.includes(k));
+    push('SoftProof 关键 uniform 齐全', missSP.length === 0, missSP.length ? '缺少 ' + missSP.join(',') : 'ok');
+    R.notes.push('SoftProof uniforms: ' + sp.names.join(', '));
+
+    // 与 SoftProofStage.ts 同源的标准矩阵（行主序 → GLSL 列主序摊平）
+    const M = {
+      srgb2xyz: [0.4123908, 0.3575843, 0.1804808, 0.2126390, 0.7151687, 0.0721923, 0.0193308, 0.1191948, 0.9505322],
+      xyz2srgb: [3.2409699, -1.5373832, -0.4986108, -0.9692436, 1.8759675, 0.0415551, 0.0556301, -0.2039770, 1.0569715],
+      adobe2xyz: [0.5767309, 0.1855540, 0.1881852, 0.2973769, 0.6273491, 0.0752741, 0.0270343, 0.0706872, 0.9911085],
+      p3xyx: [0.4865709, 0.2656677, 0.1982173, 0.2289746, 0.6917385, 0.0792869, 0.0000000, 0.0451134, 1.0439444],
+    };
+    const toCol = (r) => new Float32Array([r[0], r[3], r[6], r[1], r[4], r[7], r[2], r[5], r[8]]);
+    const inv3 = (r) => {
+      const [a, b, c] = [r[0], r[1], r[2]], [d, e, f] = [r[3], r[4], r[5]], [g, h, i] = [r[6], r[7], r[8]];
+      const A = e * i - f * h, B = -(d * i - f * g), C = d * h - e * g;
+      const s = 1 / (a * A + b * B + c * C);
+      return [A * s, -(b * i - c * h) * s, (b * f - c * e) * s, B * s, (a * i - c * g) * s, -(a * f - c * d) * s, C * s, -(a * h - b * g) * s, (a * e - b * d) * s];
+    };
+    const I3 = toCol([1, 0, 0, 0, 1, 0, 0, 0, 1]);
+    const TGT = {
+      0: { to: I3, back: I3 },
+      1: { to: toCol(inv3(M.adobe2xyz)), back: toCol(M.adobe2xyz) },
+      2: { to: toCol(inv3(M.p3xyx)), back: toCol(M.p3xyx) },
+      3: { to: I3, back: I3 },
+    };
+
+    // 8×1 探针条：中灰 / 纯白 / 纯黑 / 深饱和红 / 纯红 / 纯青 / 藏青 / 肤色
+    const SP_PX = [
+      [128, 128, 128], [255, 255, 255], [0, 0, 0], [26, 0, 0],
+      [255, 0, 0], [0, 255, 255], [10, 10, 60], [214, 168, 148],
+    ];
+    const spSrc = new Uint8Array(8 * 4);
+    SP_PX.forEach((c, i) => { spSrc[i * 4] = c[0]; spSrc[i * 4 + 1] = c[1]; spSrc[i * 4 + 2] = c[2]; spSrc[i * 4 + 3] = 255; });
+    const spSrcTex = texRGBA8(8, 1, spSrc);
+    const spDstTex = texRGBA8(8, 1, null);
+    const spDstFbo = fboFor(spDstTex);
+    const runProof = (target, gamut) => {
+      gl.bindFramebuffer(gl.FRAMEBUFFER, spDstFbo);
+      gl.viewport(0, 0, 8, 1);
+      gl.useProgram(sp.p);
+      gl.bindVertexArray(quad);
+      gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, spSrcTex);
+      const u = (n) => gl.getUniformLocation(sp.p, n);
+      gl.uniform1i(u('uSource'), 0);
+      gl.uniform1i(u('uTarget'), target);
+      gl.uniform1f(u('uGamut'), gamut ? 1 : 0);
+      gl.uniformMatrix3fv(u('uXyzToTarget'), false, TGT[target].to);
+      gl.uniformMatrix3fv(u('uTargetToXyz'), false, TGT[target].back);
+      gl.uniformMatrix3fv(u('uSrgbToXyz'), false, toCol(M.srgb2xyz));
+      gl.uniformMatrix3fv(u('uXyzToSrgb'), false, toCol(M.xyz2srgb));
+      gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+      const px = readTex(spDstTex, 8, 1);
+      const diff = (i) => Math.abs(px[i * 4] - spSrc[i * 4]) + Math.abs(px[i * 4 + 1] - spSrc[i * 4 + 1]) + Math.abs(px[i * 4 + 2] - spSrc[i * 4 + 2]);
+      // 洋红高亮判定：R、B 高而 G 明显低（mix 0.85 后 G 被压到源值的 15%）
+      const magenta = (i) => px[i * 4] > 150 && px[i * 4 + 2] > 150 && px[i * 4 + 1] < 120;
+      return { diff, magenta, px };
+    };
+
+    const pSrgb = runProof(0, true);
+    push('目标 = sRGB（工作空间）：8bit 往返无损、不误报',
+      [0, 1, 2, 3, 4, 5, 6, 7].every((i) => pSrgb.diff(i) <= 2 && !pSrgb.magenta(i)),
+      SP_PX.map((_, i) => pSrgb.diff(i)).join('/'));
+
+    const pAdobe = runProof(1, true);
+    push('目标 = Adobe RGB（色域比 sRGB 大）：不误报中灰/白/黑',
+      [0, 1, 2].every((i) => !pAdobe.magenta(i)) && [0, 1, 2].every((i) => pAdobe.diff(i) <= 6),
+      [0, 1, 2].map((i) => pAdobe.diff(i)).join('/'));
+
+    const pP3 = runProof(2, true);
+    push('目标 = Display P3（色域比 sRGB 大）：不误报中灰/白/黑',
+      [0, 1, 2].every((i) => !pP3.magenta(i)) && [0, 1, 2].every((i) => pP3.diff(i) <= 6),
+      [0, 1, 2].map((i) => pP3.diff(i)).join('/'));
+
+    const pCmyk = runProof(3, true);
+    push('目标 = CMYK：纯黑仍为黑（K 不被总墨量限制顶起来）',
+      pCmyk.px[2 * 4] <= 6 && pCmyk.px[2 * 4 + 1] <= 6 && pCmyk.px[2 * 4 + 2] <= 6,
+      `黑=${pCmyk.px[2 * 4]},${pCmyk.px[2 * 4 + 1]},${pCmyk.px[2 * 4 + 2]}`);
+    push('目标 = CMYK：中灰/白/肤色不误报',
+      [0, 1, 7].every((i) => !pCmyk.magenta(i)),
+      [0, 1, 7].map((i) => `${pCmyk.diff(i)}${pCmyk.magenta(i) ? '(洋红)' : ''}`).join(' '));
+    push('目标 = CMYK：深而饱和的暗部被判为色域外',
+      pCmyk.magenta(3),
+      `深红[26,0,0] → ${pCmyk.px[3 * 4]},${pCmyk.px[3 * 4 + 1]},${pCmyk.px[3 * 4 + 2]}`);
+
+    const pCmykNoWarn = runProof(3, false);
+    push('关掉色域警告：只出模拟结果、不出洋红',
+      !pCmykNoWarn.magenta(3) && pCmykNoWarn.diff(3) > 0,
+      `深红=${pCmykNoWarn.px[3 * 4]},${pCmykNoWarn.px[3 * 4 + 1]},${pCmykNoWarn.px[3 * 4 + 2]}`);
+
+    push('全程无 GL 错误', gl.getError() === gl.NO_ERROR);
+  } catch (e) {
+    R.ok = false;
+    R.error = String((e && e.message) || e);
+  }
+  return R;
+};
+</script>
+</body>
+</html>

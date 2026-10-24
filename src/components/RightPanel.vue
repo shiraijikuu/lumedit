@@ -1,28 +1,66 @@
 <template>
   <aside class="right-panel">
     <div class="tab-bar">
-      <div class="segmented tabs">
+      <!-- 列数跟随大类数量：AI 档 6 个（含 AI），basic 档 5 个，不留空格位 -->
+      <div class="segmented tabs" :style="{ gridTemplateColumns: `repeat(${cats.length}, 1fr)` }">
         <button
-          v-for="it in tabs"
+          v-for="c in cats"
+          :key="c.id"
+          :class="{ active: curCat === c.id }"
+          :title="t('cat.' + c.id)"
+          @click="setCat(c.id)"
+        >
+          {{ t('cat.' + c.id) }}
+        </button>
+      </div>
+      <!-- 子 tab 行：大类下的每一个旧 tab 都必须有可点击入口。
+           没有这一行时，18 个 tab 里只有各大类的第一个能到达（LUT / 色盘 / 追色
+           / 扭曲 / 一级 / 镜头 / RAW / 图库 / 批量 / 插件 全部点不到）。 -->
+      <div class="segmented tabs sub-tabs">
+        <button
+          v-for="it in curTabs"
           :key="it.v"
-          :class="{ active: tab === it.v }"
-          @click="tab = it.v"
+          :class="{ active: activeTab === it.v }"
+          @click="activeTab = it.v"
         >
           {{ t(it.labelKey) }}
         </button>
       </div>
     </div>
     <div class="tab-body">
-      <GeometryPanel v-show="tab === 'geometry'" />
-      <AdjustPanel v-show="tab === 'adjust'" />
-      <LutPanel v-show="tab === 'lut'" />
-      <BlendPanel v-show="tab === 'blend'" />
-      <WatermarkPanel v-show="tab === 'watermark'" />
-      <ExportPanel v-show="tab === 'export'" />
-      <BatchPanel v-show="tab === 'batch'" />
+      <!-- 5 大类分组的子面板：全部 v-show，组件实例常驻 → 状态不丢、store 订阅不重连
+           旧 tab 名作为 v-show 条件保留，向后兼容 lumedit:tab 自定义事件。
+           AI 档门控（IS_AI_TIER）原样保留，basic tier 不会渲染 AI 组件实例。 -->
+      <GeometryPanel v-show="activeTab === 'geometry'" />
+      <LiquifyPanel v-show="activeTab === 'geometry'" />
+      <RetouchPanel v-show="activeTab === 'geometry'" />
+      <LensPanel v-show="activeTab === 'lens'" />
+      <RawPanel v-show="activeTab === 'raw'" />
+      <PromptStylePanel v-show="activeTab === 'adjust'" />
+      <AdjustPanel v-show="activeTab === 'adjust'" />
+      <PrimaryPanel v-show="activeTab === 'primary'" />
+      <ColorPadPanel v-show="activeTab === 'colorPad'" />
+      <LutPanel v-show="activeTab === 'lut'" />
+      <ColorMatchPanel v-show="activeTab === 'match'" />
+      <ColorWarpPanel v-show="activeTab === 'colorWarp'" />
+      <FilterFxPanel v-show="activeTab === 'filter'" />
+      <ClassicPanel v-show="activeTab === 'filter'" />
+      <DetailGlowPanel v-show="activeTab === 'effectsPlus'" />
+      <RelightPanel v-if="canUseInternal('depth')" v-show="activeTab === 'effectsPlus'" />
+      <!-- 人脸精修依赖 Segformer 的 label 图（解剖带兜底也要 label 判皮肤），
+           因此门禁是 face-parsing 而非 face-detect；face-detect 只是定位增强 -->
+      <FaceRefinePanel v-if="canUseInternal('face-parsing')" v-show="activeTab === 'effectsPlus'" />
+      <BlendPanel v-show="activeTab === 'blend'" />
+      <WatermarkPanel v-show="activeTab === 'watermark'" />
+      <AiPanel v-if="anyAiFeatureUsable()" v-show="activeTab === 'ai'" />
+      <OutputPanel v-show="activeTab === 'export'" />
+      <ExportPanel v-show="activeTab === 'export'" />
+      <BatchPanel v-show="activeTab === 'batch'" />
+      <PluginPanel v-show="activeTab === 'plugins'" />
+      <LibraryPanel v-show="activeTab === 'library'" />
     </div>
 
-    <!-- 作者主页入口（对齐 camera-watermark 顶栏社交按钮） -->
+    <!-- 作者主页入口（保持原样） -->
     <div class="social-bar">
       <span class="social-author">shiraijikuu</span>
       <div class="social-links">
@@ -41,27 +79,119 @@
 </template>
 
 <script setup lang="ts">
-import { ref } from 'vue';
+import { computed, ref, onMounted, onUnmounted } from 'vue';
 import GeometryPanel from './panels/GeometryPanel.vue';
+import LiquifyPanel from './panels/LiquifyPanel.vue';
+import RetouchPanel from './panels/RetouchPanel.vue';
+import LensPanel from './panels/LensPanel.vue';
+import FilterFxPanel from './panels/FilterFxPanel.vue';
+import ClassicPanel from './panels/ClassicPanel.vue';
+import RawPanel from './panels/RawPanel.vue';
 import AdjustPanel from './panels/AdjustPanel.vue';
+import PromptStylePanel from './panels/PromptStylePanel.vue';
+import PrimaryPanel from './panels/PrimaryPanel.vue';
+import OutputPanel from './panels/OutputPanel.vue';
+import ColorPadPanel from './panels/ColorPadPanel.vue';
 import LutPanel from './panels/LutPanel.vue';
+import ColorMatchPanel from './panels/ColorMatchPanel.vue';
+import ColorWarpPanel from './panels/ColorWarpPanel.vue';
+import DetailGlowPanel from './panels/DetailGlowPanel.vue';
+import RelightPanel from './panels/RelightPanel.vue';
+import FaceRefinePanel from './panels/FaceRefinePanel.vue';
+import LibraryPanel from './panels/LibraryPanel.vue';
 import BlendPanel from './panels/BlendPanel.vue';
 import WatermarkPanel from './panels/WatermarkPanel.vue';
+import AiPanel from './panels/AiPanel.vue';
 import ExportPanel from './panels/ExportPanel.vue';
 import BatchPanel from './panels/BatchPanel.vue';
+import PluginPanel from './panels/PluginPanel.vue';
 import { t } from '@/i18n';
+import { anyAiFeatureUsable, canUseInternal } from '@/tier';
 
-const tabs = [
+interface TabDef {
+  v: string;
+  labelKey: string;
+}
+
+/** 全部 18 个旧 tab 的「值 → 文案键」映射。子 tab 行与 v-show 条件都用它，
+ *  保证「渲染出来的按钮」和「面板挂载条件」永远一一对应，不会出现有面板无入口。 */
+const ALL_TABS: TabDef[] = [
   { v: 'geometry', labelKey: 'tabs.geometry' },
+  { v: 'lens', labelKey: 'tabs.lens' },
+  { v: 'raw', labelKey: 'tabs.raw' },
   { v: 'adjust', labelKey: 'tabs.adjust' },
+  { v: 'primary', labelKey: 'tabs.primary' },
+  { v: 'colorPad', labelKey: 'tabs.colorPad' },
   { v: 'lut', labelKey: 'tabs.lut' },
+  { v: 'match', labelKey: 'tabs.match' },
+  { v: 'colorWarp', labelKey: 'tabs.colorWarp' },
+  { v: 'filter', labelKey: 'tabs.filter' },
+  { v: 'effectsPlus', labelKey: 'tabs.effectsPlus' },
+  { v: 'library', labelKey: 'tabs.library' },
   { v: 'blend', labelKey: 'tabs.blend' },
   { v: 'watermark', labelKey: 'tabs.watermark' },
+  { v: 'ai', labelKey: 'tabs.ai' },
   { v: 'export', labelKey: 'tabs.exportTab' },
   { v: 'batch', labelKey: 'tabs.batch' },
-] as const;
+  { v: 'plugins', labelKey: 'tabs.plugins' },
+];
 
-const tab = ref<(typeof tabs)[number]['v']>('adjust');
+/** 5 大类分组。每个大类下的 `tabs` 沿用旧 tab 名作为 v-show 条件，
+ *  这样 lumedit:tab 事件 / store 跳转 / 历史 URL 都不需要改。 */
+const CATS: { id: string; tabs: string[] }[] = [
+  { id: 'color', tabs: ['adjust', 'primary', 'colorPad', 'lut', 'match', 'colorWarp'] },
+  { id: 'effects', tabs: ['filter', 'effectsPlus'] },
+  { id: 'correct', tabs: ['geometry', 'lens', 'raw'] },
+  { id: 'compose', tabs: ['blend', 'watermark'] },
+  // AI 单独成大类：原版 18 tab 里 ai 就是独立入口，塞进「输出」会让它看起来像消失。
+  // basic 档因为 allTabs 里没有 'ai'，这个大类会被下面的 cats 过滤掉。
+  { id: 'ai', tabs: ['ai'] },
+  { id: 'output', tabs: ['export', 'batch', 'plugins', 'library'] },
+];
+
+/** 没有任何可用 AI 能力时，「AI」大类没有可见子 tab，整个大类一并隐藏 */
+const cats = computed(() => CATS.filter((c) => c.tabs.some((t) => allTabs.value.includes(t))));
+/** 当前档位下可见的 tab 值（无可用 AI 能力时不含 ai） */
+const allTabs = computed<string[]>(() =>
+  anyAiFeatureUsable() ? ALL_TABS.map((x) => x.v) : ALL_TABS.filter((x) => x.v !== 'ai').map((x) => x.v),
+);
+
+/** 当前显示的面板：用旧 tab 名，事件 / store 兼容。默认调色大类的第一个子 tab。 */
+const activeTab = ref('adjust');
+
+const curCat = computed(() => {
+  for (const c of cats.value) {
+    if (c.tabs.includes(activeTab.value)) return c.id;
+  }
+  return 'color';
+});
+
+/** 当前大类下的子 tab（用于第二行按钮）。basic tier 自动剔除 ai。 */
+const curTabs = computed<TabDef[]>(() => {
+  const c = cats.value.find((x) => x.id === curCat.value);
+  if (!c) return [];
+  return ALL_TABS.filter((t) => c.tabs.includes(t.v) && allTabs.value.includes(t.v));
+});
+
+function setCat(id: string): void {
+  const c = cats.value.find((x) => x.id === id);
+  if (!c) return;
+  // 切大类时落点到该类下首个可见子 tab（basic tier 下跳过 ai）
+  for (const tb of c.tabs) {
+    if (allTabs.value.includes(tb)) {
+      activeTab.value = tb;
+      return;
+    }
+  }
+}
+
+// 面板间跳转（如 AI 面板 → 插件与存储）：兼容旧 tab 名
+const onTabRequest = (e: Event): void => {
+  const detail = (e as CustomEvent<string>).detail;
+  if (allTabs.value.includes(detail)) activeTab.value = detail;
+};
+onMounted(() => window.addEventListener('lumedit:tab', onTabRequest));
+onUnmounted(() => window.removeEventListener('lumedit:tab', onTabRequest));
 
 // 与 camera-watermark 一致的作者主页链接
 const SOCIAL = {
@@ -79,32 +209,45 @@ function openLink(url: string): void {
 
 <style scoped>
 .right-panel {
-  width: 308px;
+  position: relative;
   flex: none;
+  width: 308px;
   display: flex;
   flex-direction: column;
-  background: var(--bg-1);
-  border-left: 1px solid var(--line);
+  background: rgba(255, 255, 255, 0.045);
+  backdrop-filter: blur(28px) saturate(180%);
+  -webkit-backdrop-filter: blur(28px) saturate(180%);
+  border-left: 0.5px solid rgba(255, 255, 255, 0.13);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
   z-index: 5;
+  contain: layout style;
 }
 .tab-bar {
   padding: 10px 12px;
-  border-bottom: 1px solid var(--line);
+  border-bottom: 0.5px solid rgba(255, 255, 255, 0.09);
+  background: rgba(255, 255, 255, 0.03);
 }
 .tabs {
   display: grid;
-  grid-template-columns: repeat(7, 1fr);
+  grid-template-columns: repeat(5, 1fr);
+  row-gap: 4px;
 }
 .tabs button {
   font-size: 11.5px;
   padding: 5px 0;
+}
+/* 子 tab 行：沿用与大类行一致的字号与内距；各大类子 tab 数 2~6 不等，
+   用 auto-fit 让它们始终单行排满，不产生半空的网格格位。 */
+.sub-tabs {
+  margin-top: 4px;
+  grid-template-columns: repeat(auto-fit, minmax(48px, 1fr));
 }
 .tab-body {
   flex: 1;
   overflow-y: auto;
 }
 
-/* 底部作者主页栏（样式对齐 camera-watermark 顶栏社交按钮） */
+/* 底部作者主页栏（保持原样） */
 .social-bar {
   flex: none;
   display: flex;
@@ -112,8 +255,10 @@ function openLink(url: string): void {
   justify-content: space-between;
   gap: 8px;
   padding: 9px 12px;
-  border-top: 1px solid var(--line);
-  background: var(--bg-1);
+  border-top: 0.5px solid rgba(255, 255, 255, 0.1);
+  background: rgba(255, 255, 255, 0.04);
+  backdrop-filter: blur(20px) saturate(170%);
+  -webkit-backdrop-filter: blur(20px) saturate(170%);
 }
 .social-author {
   font-size: 11.5px;

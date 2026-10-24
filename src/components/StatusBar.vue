@@ -3,7 +3,7 @@
     <div class="left">
       <span v-if="store.imageName" class="file-name" :title="store.imagePath ?? ''">{{ store.imageName }}</span>
       <span v-if="dims" class="meta-item">{{ dims.w }} × {{ dims.h }}</span>
-      <span v-if="store.meta?.format" class="meta-item">{{ store.meta.format.toUpperCase() }}</span>
+      <span v-if="formatLabel" class="meta-item">{{ formatLabel }}</span>
       <span v-if="store.meta?.hasGps" class="gps">{{ t('status.gps') }}</span>
     </div>
     <div class="right">
@@ -34,6 +34,18 @@ const dims = computed(() => {
   if (!m) return null;
   return { w: m.origWidth, h: m.origHeight };
 });
+
+// RAW 提取内嵌 JPEG 后 meta.format 会是 jpeg；状态栏要显示真实来源格式（ARW/DNG/…），常规图显示容器格式
+const formatLabel = computed(() => {
+  const m = store.meta;
+  if (!m) return '';
+  if (m.sourceFormat === 'raw') {
+    const dot = store.imageName.lastIndexOf('.');
+    const ext = dot >= 0 ? store.imageName.slice(dot + 1).toUpperCase() : 'RAW';
+    return ext || 'RAW';
+  }
+  return m.format ? m.format.toUpperCase() : '';
+});
 </script>
 
 <style scoped>
@@ -48,6 +60,7 @@ const dims = computed(() => {
   font-size: 11.5px;
   color: var(--txt-2);
   z-index: 10;
+  contain: layout style;
 }
 .left,
 .right {

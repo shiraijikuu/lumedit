@@ -20,26 +20,39 @@ import { ref } from 'vue';
 
 const props = defineProps<{ title?: string; defaultOpen?: boolean }>();
 const open = ref(props.defaultOpen ?? true);
+
+// 允许父组件在外部事件（如 AI 蒙版应用后）强制展开并定位
+function setOpen(v: boolean): void {
+  open.value = v;
+}
+defineExpose({ setOpen, open });
 </script>
 
 <style scoped>
 .collapse-section {
-  border-bottom: 1px solid var(--line);
+  margin: 8px 10px;
+  border-radius: 12px;
+  border: 0.5px solid rgba(255, 255, 255, 0.12);
+  background: rgba(255, 255, 255, 0.05);
+  backdrop-filter: blur(22px) saturate(175%);
+  -webkit-backdrop-filter: blur(22px) saturate(175%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12), 0 4px 16px rgba(0, 0, 0, 0.22);
+  overflow: hidden;
 }
 .collapse-head {
   width: 100%;
   display: flex;
   align-items: center;
   gap: 7px;
-  padding: 12px 16px;
+  padding: 11px 13px;
   background: transparent;
   border: none;
-  border-radius: 0;
+  border-radius: 12px;
   text-align: left;
   box-shadow: none;
 }
 .collapse-head:hover {
-  background: rgba(255, 255, 255, 0.03);
+  background: rgba(255, 255, 255, 0.06);
 }
 .collapse-head:active {
   transform: none;
@@ -68,6 +81,6 @@ const open = ref(props.defaultOpen ?? true);
   gap: 6px;
 }
 .collapse-body {
-  padding: 2px 16px 14px;
+  padding: 2px 13px 13px;
 }
 </style>

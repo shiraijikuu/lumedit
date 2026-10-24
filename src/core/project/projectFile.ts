@@ -10,7 +10,7 @@ export interface ProjectFile {
   app: 'lumedit';
   version: number;
   createdAt: string;
-  source: { path: string; name: string } | null;
+  source: { path: string | null; name: string } | null;
   params: EditParams;
   /** 外部 cube LUT 路径引用（内置 LUT 只存 id） */
   externalLut: { path: string; name: string } | null;
@@ -29,7 +29,9 @@ export function serializeProject(opts: {
     app: PROJECT_APP,
     version: PROJECT_VERSION,
     createdAt: new Date().toISOString(),
-    source: !params.rawDevelopment && opts.sourcePath ? { path: opts.sourcePath, name: opts.sourceName } : null,
+    source: params.rawDevelopment
+      ? { path: null, name: opts.sourceName || 'RAW' }
+      : opts.sourcePath ? { path: opts.sourcePath, name: opts.sourceName } : null,
     params,
     externalLut: opts.externalLut,
   };
@@ -78,7 +80,9 @@ export function parseProject(text: string): ProjectFile {
     app: PROJECT_APP,
     version: obj.version,
     createdAt: typeof obj.createdAt === 'string' ? obj.createdAt : '',
-    source: params.rawDevelopment ? null : obj.source ?? null,
+    source: params.rawDevelopment
+      ? { path: null, name: typeof obj.source?.name === 'string' && obj.source.name ? obj.source.name : 'RAW' }
+      : obj.source ?? null,
     params,
     externalLut: obj.externalLut ?? null,
   };

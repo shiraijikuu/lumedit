@@ -1,21 +1,43 @@
 // GitHub Release 发布脚本（跨平台 Node 版，替代 publish-release.ps1 的 PS5.1 编码/凭据问题）：
 // 1) 从 Git Credential Manager 取令牌（只存在于内存，不打印不落盘）
-// 2) 按 package.json 版本号创建/获取 Release（正文 = release-notes.md）
-// 3) 上传 release/ 下的安装包、blockmap、latest.yml（同名先删后传，可重复执行）
-// 用法：node scripts/publish.mjs   （或 npm run publish）
+// 2) 按档位版本号创建/获取 Release（正文 = release-notes.md）
+// 3) 上传 release/<tier>/ 下的安装包、blockmap、latest.yml（同名先删后传，可重复执行）
+// 用法：node scripts/publish.mjs --tier=basic（可加 --dry-run 只核对资产）
 import { execFileSync } from 'node:child_process';
-import { readFileSync, existsSync } from 'node:fs';
+import { readFileSync, existsSync, statSync } from 'node:fs';
 import path from 'node:path';
+import { releaseAssetPaths, requiredReleaseAssetPaths, resolveTier, TIER_META } from './tier-meta.mjs';
+import { openUploadStream } from './tooling-io.mjs';
+import { assertLatestYmlMatchesInstaller } from './release-integrity.mjs';
 
 const repo = 'shiraijikuu/lumedit';
-const root = path.resolve(import.meta.dirname, '..');
-const pkg = JSON.parse(readFileSync(path.join(root, 'package.json'), 'utf-8'));
-const tag = `v${pkg.version}`;
-const version = pkg.version;
+const root = process.env.LUMEDIT_RELEASE_ROOT
+  ? path.resolve(process.env.LUMEDIT_RELEASE_ROOT)
+  : path.resolve(import.meta.dirname, '..');
+const tier = resolveTier();
+const dryRun = process.argv.includes('--dry-run');
+const version = TIER_META[tier].version;
+const tag = `v${version}`;
 
 function die(msg) {
   console.error(`[publish] ${msg}`);
   process.exit(1);
+}
+
+if (tier === 'ai') die('AI 档仅供本地自用，不上传发布。');
+
+// 先核对与 dist 完全相同的档位目录；dry-run 不读取凭据、不访问网络。
+const missing = requiredReleaseAssetPaths(root, tier).filter((p) => !existsSync(p));
+if (missing.length > 0) die(`release/${tier}/ 缺少必要资产：${missing.map((p) => path.basename(p)).join('、')}`);
+const assets = releaseAssetPaths(root, tier).filter((p) => existsSync(p));
+await assertLatestYmlMatchesInstaller(
+  path.join(root, 'release', tier, 'latest.yml'),
+  path.join(root, 'release', tier, `LumEdit-${version}-setup.exe`),
+  version,
+);
+if (dryRun) {
+  for (const asset of assets) console.log(asset);
+  process.exit(0);
 }
 
 // 1) 令牌
@@ -64,26 +86,23 @@ if (!rel.id) {
 const uploadBase = rel.upload_url.replace(/\{\?name,label\}/, '');
 
 // 3) 上传资产（同名先删后传）
-const assets = [
-  `release/LumEdit-${version}-setup.exe`,
-  `release/LumEdit-${version}-setup.exe.blockmap`,
-  `release/LumEdit-${version}-portable.exe`,
-  `release/latest.yml`,
-].filter((p) => existsSync(path.join(root, p)));
-if (assets.length === 0) die('release/ 下没有可上传的资产，先执行 npm run dist');
-
-for (const relPath of assets) {
-  const name = path.basename(relPath);
+for (const assetPath of assets) {
+  const name = path.basename(assetPath);
   const old = (rel.assets ?? []).find((a) => a.name === name);
   if (old) {
     await api(`https://api.github.com/repos/${repo}/releases/assets/${old.id}`, { method: 'DELETE' });
     console.log(`[publish] 旧资产已删除：${name}`);
   }
-  const bytes = readFileSync(path.join(root, relPath));
   const r = await fetch(`${uploadBase}?name=${encodeURIComponent(name)}`, {
     method: 'POST',
-    headers: { Authorization: `Bearer ${token}`, 'User-Agent': 'lumedit', 'Content-Type': 'application/octet-stream' },
-    body: new Uint8Array(bytes),
+    headers: {
+      Authorization: `Bearer ${token}`,
+      'User-Agent': 'lumedit',
+      'Content-Type': 'application/octet-stream',
+      'Content-Length': String(statSync(assetPath).size),
+    },
+    body: openUploadStream(assetPath),
+    duplex: 'half',
   });
   if (!r.ok) die(`上传 ${name} 失败：${r.status} ${(await r.text()).slice(0, 300)}`);
   const a = await r.json();

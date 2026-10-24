@@ -104,6 +104,16 @@ export class RawCacheService {
   private quotaBytes = 0;
   private queue: Promise<unknown> = Promise.resolve();
   private readonly staged = new Map<string, Map<string, RawTileDescriptor>>();
+  /**
+   * Running byte totals, so a single tile write never has to walk the tree.
+   * A 24MP source is 532 tiles: re-walking staging per tile is O(n^2) and used to
+   * spend ~87s just on accounting. Resynced from disk at every entry boundary,
+   * and eviction recomputes authoritatively before it deletes anything.
+   */
+  private stagingBytes = 0;
+  private committedBytes = 0;
+  /** Reference counts for committed entries that a renderer is actively using. */
+  private readonly pins = new Map<string, number>();
   constructor(private readonly options: RawCacheOptions) {
     this.root = path.join(options.cacheDir, 'raw-v1'); // pure computation; no disk access until opt-in
   }
@@ -148,6 +158,9 @@ export class RawCacheService {
           await fs.rm(path.join(this.root, 'staging'), { recursive: true, force: true });
         }
         this.staged.clear();
+        this.pins.clear();
+        this.stagingBytes = 0;
+        this.committedBytes = 0;
         this.initialized = false;
         return;
       }
@@ -168,9 +181,12 @@ export class RawCacheService {
       if (!this.initialized) {
         await fs.rm(staging, { recursive: true, force: true }); // abandoned crash/cancellation data
         this.staged.clear();
+        this.stagingBytes = 0;
       }
       await fs.mkdir(staging, { recursive: true });
       await fs.mkdir(path.join(this.root, 'entries'), { recursive: true });
+      // First init of this process: the on-disk totals are unknown, so read them once.
+      if (!this.initialized) this.committedBytes = (await this.committed()).reduce((sum, entry) => sum + entry.bytes, 0);
       await this.reserveCapacity(0, quota);
       this.quotaBytes = quota;
       this.initialized = this.enabled = true;
@@ -209,7 +225,13 @@ export class RawCacheService {
       const disk = await fs.statfs(this.root);
       if (disk.bavail * disk.bsize - bytes.byteLength < (this.options.minFreeBytes ?? 64 * 1024 * 1024)) throw new Error('insufficient RAW cache disk space');
       await this.reserveCapacity(bytes.byteLength);
-      await durableWrite(path.join(dir, `${descriptor.id}.bin`), bytes);
+      try { await durableWrite(path.join(dir, `${descriptor.id}.bin`), bytes); }
+      catch (error) {
+        // A failed write can leave a partial file behind; resync so the counter stays an upper bound.
+        await this.resyncStagingBytes().catch(() => {});
+        throw error;
+      }
+      this.stagingBytes += bytes.byteLength;
       this.staged.get(id)!.set(descriptor.id, { ...descriptor });
     });
   }
@@ -240,7 +262,12 @@ export class RawCacheService {
       // is aborted during manifest fsync must not leave a committed source.
       if (signal?.aborted) throw new Error('RAW decode cancelled');
       await fs.rename(dir, path.join(this.root, 'entries', id)); // sole publication point
+      // The whole staged entry (tiles + manifest + stamp) just became committed.
+      let entryBytes = Buffer.byteLength(json) + Buffer.byteLength(lastUsed);
+      for (const tile of tiles.values()) entryBytes += tile.byteLength;
       this.staged.delete(id);
+      this.committedBytes += entryBytes;
+      await this.resyncStagingBytes();
       await syncDirectory(path.join(this.root, 'entries'));
       return manifest;
     });
@@ -272,6 +299,17 @@ export class RawCacheService {
     manifest.tiles.forEach((tile) => validId(tile.id));
     return manifest;
   }
+  /**
+   * Renderer-facing manifest read for project reopen. Returns descriptors only:
+   * no path, no pixels, and it does not grant any further read authority.
+   */
+  manifestFor(id: string): Promise<RawSourceManifest> {
+    return this.serial(async () => {
+      validId(id);
+      await this.ready();
+      return this.readManifest(id);
+    });
+  }
   cancelEntry(id: string): Promise<void> {
     return this.serial(async () => {
       validId(id);
@@ -279,7 +317,12 @@ export class RawCacheService {
       const dir = await this.stagingPath(id);
       await fs.rm(dir, { recursive: true, force: true });
       this.staged.delete(id);
+      await this.resyncStagingBytes();
     });
+  }
+  private async resyncStagingBytes(): Promise<number> {
+    this.stagingBytes = await this.directoryBytes(path.join(this.root, 'staging'));
+    return this.stagingBytes;
   }
   private async directoryBytes(dir: string): Promise<number> {
     await noLinks(dir);
@@ -309,23 +352,52 @@ export class RawCacheService {
     return entries;
   }
   private async evict(limit: number): Promise<{ removed: string[]; reclaimedBytes: number }> {
+    // Cheap exit first: walking every committed entry on each tile write was the other
+    // half of the O(n^2) accounting. Only real quota pressure pays for the full scan.
+    if (this.committedBytes <= limit) return { removed: [], reclaimedBytes: 0 };
     const entries = await this.committed();
     let total = entries.reduce((sum, entry) => sum + entry.bytes, 0);
     const result = { removed: [] as string[], reclaimedBytes: 0 };
     for (const entry of entries.sort((a, b) => a.lastUsed - b.lastUsed || a.id.localeCompare(b.id))) {
       if (total <= limit) break;
+      // Pinned entries back the active and prospective RAW sources. Evicting one
+      // would silently destroy a source the user is still editing, so quota
+      // pressure fails closed instead.
+      if (this.pins.has(entry.id)) continue;
       await fs.rm(path.join(this.root, 'entries', entry.id), { recursive: true, force: true });
       total -= entry.bytes;
       result.removed.push(entry.id);
       result.reclaimedBytes += entry.bytes;
     }
+    this.committedBytes = total; // authoritative: this scan just measured the tree
+    if (total > limit) throw new Error('RAW cache quota exhausted by in-use entries');
     return result;
   }
+  /**
+   * Pins a committed entry against eviction and returns an opaque lease for it.
+   * Serialized with eviction so a pin can never be overtaken by a concurrent sweep.
+   */
+  pinEntry(id: string): Promise<string> {
+    return this.serial(async () => {
+      validId(id);
+      this.pins.set(id, (this.pins.get(id) ?? 0) + 1);
+      return id;
+    });
+  }
+  unpinEntry(lease: string): Promise<void> {
+    return this.serial(async () => {
+      validId(lease);
+      const count = this.pins.get(lease) ?? 0;
+      if (count <= 1) this.pins.delete(lease);
+      else this.pins.set(lease, count - 1);
+    });
+  }
+  /** Drops every lease. Used when the renderer that owned them goes away. */
+  clearPins(): void { this.pins.clear(); }
   private async reserveCapacity(additionalBytes: number, quotaBytes = this.quotaBytes): Promise<{ removed: string[]; reclaimedBytes: number }> {
     // Live staging is never an eviction candidate, including partial files from a failed write.
-    const stagingBytes = await this.directoryBytes(path.join(this.root, 'staging'));
-    if (stagingBytes + additionalBytes > quotaBytes) throw new Error('RAW staging exceeds cache quota');
-    return this.evict(quotaBytes - stagingBytes - additionalBytes);
+    if (this.stagingBytes + additionalBytes > quotaBytes) throw new Error('RAW staging exceeds cache quota');
+    return this.evict(quotaBytes - this.stagingBytes - additionalBytes);
   }
   enforceQuota(quotaBytes?: number): Promise<{ removed: string[]; reclaimedBytes: number }> {
     return this.serial(async () => {
@@ -354,6 +426,9 @@ export class RawCacheService {
       }
       this.enabled = this.initialized = false;
       this.staged.clear();
+      this.pins.clear();
+      this.stagingBytes = 0;
+      this.committedBytes = 0;
       return { reclaimedBytes };
     });
   }

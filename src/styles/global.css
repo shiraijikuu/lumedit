@@ -5,15 +5,15 @@
   --bg-1: #1a1b20;
   --bg-2: #22232a;
   --bg-3: #2c2d36;
-  --glass: rgba(28, 29, 35, 0.72);
-  --line: rgba(255, 255, 255, 0.08);
-  --line-strong: rgba(255, 255, 255, 0.14);
-  --txt-0: #f2f3f7;
-  --txt-1: #aab0bd;
-  --txt-2: #6f7585;
+  --glass: rgba(255, 255, 255, 0.06);
+  --line: rgba(255, 255, 255, 0.09);
+  --line-strong: rgba(255, 255, 255, 0.16);
+  --txt-0: #f4f5f9;
+  --txt-1: #b4bac7;
+  --txt-2: #7a8090;
   --accent: #0a84ff;
   --accent-hover: #339cff;
-  --accent-soft: rgba(10, 132, 255, 0.16);
+  --accent-soft: rgba(10, 132, 255, 0.18);
   --danger: #ff453a;
   --ok: #30d158;
   --warn: #ffd60a;
@@ -24,6 +24,14 @@
   --shadow-pop: 0 10px 40px rgba(0, 0, 0, 0.55);
   --ease: cubic-bezier(0.22, 0.8, 0.32, 1);
   --slider-h: 4px;
+
+  /* Liquid Glass 液态玻璃令牌 */
+  --lg-bg: rgba(255, 255, 255, 0.06);
+  --lg-bg-strong: rgba(255, 255, 255, 0.1);
+  --lg-border: rgba(255, 255, 255, 0.14);
+  --lg-highlight: rgba(255, 255, 255, 0.22);
+  --lg-blur: blur(26px) saturate(185%);
+  --lg-shadow: 0 8px 30px rgba(0, 0, 0, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.14);
 }
 
 * {
@@ -55,37 +63,42 @@ button {
   font-size: 12.5px;
   font-weight: 500;
   color: var(--txt-0);
-  background: var(--bg-3);
-  border: 1px solid transparent;
+  background: rgba(255, 255, 255, 0.07);
+  border: 0.5px solid rgba(255, 255, 255, 0.13);
   border-radius: var(--radius-sm);
   padding: 6px 12px;
   cursor: pointer;
-  transition: all 0.14s var(--ease);
+  transition: background 0.14s var(--ease), box-shadow 0.14s var(--ease);
   white-space: nowrap;
   letter-spacing: 0.2px;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.13), 0 2px 8px rgba(0, 0, 0, 0.2);
 }
 button:hover {
-  background: #363844;
+  background: rgba(255, 255, 255, 0.13);
 }
 button:active {
   transform: scale(0.97);
-  background: #3d3f4c;
+  background: rgba(255, 255, 255, 0.06);
 }
 button.primary {
-  background: var(--accent);
+  background: linear-gradient(180deg, #2f9bff 0%, #0a78f0 100%);
+  border-color: rgba(255, 255, 255, 0.28);
   color: #fff;
-  box-shadow: 0 2px 10px rgba(10, 132, 255, 0.35);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.35), 0 4px 14px rgba(10, 120, 255, 0.45);
 }
 button.primary:hover {
-  background: var(--accent-hover);
+  background: linear-gradient(180deg, #45a6ff 0%, #1684f5 100%);
 }
 button.ghost {
-  background: transparent;
-  border-color: var(--line);
+  background: rgba(255, 255, 255, 0.03);
+  border-color: rgba(255, 255, 255, 0.1);
   color: var(--txt-1);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  box-shadow: none;
 }
 button.ghost:hover {
-  background: rgba(255, 255, 255, 0.06);
+  background: rgba(255, 255, 255, 0.08);
   color: var(--txt-0);
 }
 button:disabled {
@@ -107,7 +120,8 @@ input[type='range'] {
 input[type='range']::-webkit-slider-runnable-track {
   height: var(--slider-h);
   border-radius: 2px;
-  background: var(--bg-3);
+  background: rgba(255, 255, 255, 0.12);
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.35);
 }
 input[type='range']::-webkit-slider-thumb {
   -webkit-appearance: none;
@@ -115,7 +129,7 @@ input[type='range']::-webkit-slider-thumb {
   height: 14px;
   margin-top: -5px;
   border-radius: 50%;
-  background: #fff;
+  background: radial-gradient(circle at 35% 30%, #ffffff, #d6dbe6);
   box-shadow: 0 1px 4px rgba(0, 0, 0, 0.5), 0 0 0 0 rgba(10, 132, 255, 0);
   transition: box-shadow 0.15s var(--ease), transform 0.1s var(--ease);
 }
@@ -130,20 +144,24 @@ input[type='number'] {
   font-family: inherit;
   font-size: 12.5px;
   color: var(--txt-0);
-  background: var(--bg-2);
-  border: 1px solid var(--line);
+  background: rgba(255, 255, 255, 0.06);
+  border: 0.5px solid rgba(255, 255, 255, 0.14);
   border-radius: var(--radius-sm);
   padding: 5px 9px;
   outline: none;
-  transition: border-color 0.14s var(--ease);
+  transition: border-color 0.14s var(--ease), background 0.14s var(--ease);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
 }
 select:focus,
 input[type='text']:focus,
 input[type='number']:focus {
   border-color: var(--accent);
+  background: rgba(255, 255, 255, 0.09);
 }
 select option {
-  background: var(--bg-1);
+  background: #1c1d24;
+  color: var(--txt-0);
 }
 
 ::-webkit-scrollbar {
@@ -151,18 +169,18 @@ select option {
   height: 8px;
 }
 ::-webkit-scrollbar-thumb {
-  background: rgba(255, 255, 255, 0.14);
+  background: rgba(255, 255, 255, 0.15);
   border-radius: 4px;
 }
 ::-webkit-scrollbar-thumb:hover {
-  background: rgba(255, 255, 255, 0.24);
+  background: rgba(255, 255, 255, 0.26);
 }
 ::-webkit-scrollbar-track {
   background: transparent;
 }
 
 .panel-section {
-  border-bottom: 1px solid var(--line);
+  border-bottom: 0.5px solid rgba(255, 255, 255, 0.08);
   padding: 14px 16px;
 }
 .panel-title {
@@ -199,40 +217,68 @@ select option {
   font-variant-numeric: tabular-nums;
 }
 
-/* iOS 风分段控件 */
+/* iOS 风分段控件（玻璃槽 + 液态玻璃滑块） */
 .segmented {
   display: flex;
-  background: var(--bg-0);
-  border-radius: 8px;
-  padding: 2px;
-  gap: 2px;
+  background: rgba(255, 255, 255, 0.06);
+  border: 0.5px solid rgba(255, 255, 255, 0.1);
+  border-radius: 11px;
+  padding: 3px;
+  gap: 3px;
+  box-shadow:
+    inset 0 1px 3px rgba(0, 0, 0, 0.3),
+    inset 0 0 0 0.5px rgba(255, 255, 255, 0.06);
 }
 .segmented button {
   flex: 1;
   background: transparent;
   border: none;
-  border-radius: 6px;
-  padding: 5px 4px;
-  color: var(--txt-1);
+  border-radius: 8px;
+  padding: 7px 4px;
+  color: rgba(255, 255, 255, 0.55);
   font-size: 12px;
+  font-weight: 500;
   box-shadow: none;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  transition: background 0.2s var(--ease), color 0.2s var(--ease), border-color 0.2s var(--ease), box-shadow 0.2s var(--ease);
+  letter-spacing: 0.3px;
+}
+.segmented button:hover:not(.active) {
+  background: rgba(255, 255, 255, 0.08);
+  color: rgba(255, 255, 255, 0.8);
 }
 .segmented button.active {
-  background: var(--bg-3);
-  color: var(--txt-0);
-  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.3);
+  background: linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0.2) 0%,
+    rgba(255, 255, 255, 0.1) 50%,
+    rgba(255, 255, 255, 0.05) 100%
+  );
+  color: #fff;
+  border: 0.5px solid rgba(255, 255, 255, 0.22);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.28),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.12),
+    0 2px 10px rgba(0, 0, 0, 0.25),
+    0 0 0 0.5px rgba(255, 255, 255, 0.1);
+  backdrop-filter: blur(14px) saturate(150%);
+  -webkit-backdrop-filter: blur(14px) saturate(150%);
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.3);
+  font-weight: 600;
 }
 .segmented button:active {
   transform: none;
 }
 
-/* iOS 风开关 */
+/* iOS 风开关（半透明轨道） */
 .switch {
   position: relative;
   width: 42px;
   height: 25px;
   border-radius: 13px;
-  background: var(--bg-3);
+  background: rgba(255, 255, 255, 0.15);
+  box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.45);
   transition: background 0.18s var(--ease);
   cursor: pointer;
   flex: none;
@@ -245,12 +291,13 @@ select option {
   width: 21px;
   height: 21px;
   border-radius: 50%;
-  background: #fff;
-  box-shadow: 0 2px 5px rgba(0, 0, 0, 0.4);
+  background: radial-gradient(circle at 35% 30%, #ffffff, #e3e7f0);
+  box-shadow: 0 2px 5px rgba(0, 0, 0, 0.45);
   transition: transform 0.18s var(--ease);
 }
 .switch.on {
-  background: var(--ok);
+  background: linear-gradient(180deg, #3ddc64 0%, #20b648 100%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.3), 0 2px 8px rgba(40, 200, 90, 0.3);
 }
 .switch.on::after {
   transform: translateX(17px);
@@ -259,39 +306,44 @@ select option {
 .chip {
   padding: 4px 10px;
   border-radius: 14px;
-  background: var(--bg-2);
-  border: 1px solid var(--line);
+  background: rgba(255, 255, 255, 0.06);
+  border: 0.5px solid rgba(255, 255, 255, 0.13);
   color: var(--txt-1);
   font-size: 11.5px;
   cursor: pointer;
   transition: all 0.14s var(--ease);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
 }
 .chip:hover {
   color: var(--txt-0);
   border-color: var(--line-strong);
+  background: rgba(255, 255, 255, 0.1);
 }
 .chip.active {
-  background: var(--accent-soft);
-  border-color: rgba(10, 132, 255, 0.5);
-  color: #7db8ff;
+  background: linear-gradient(180deg, rgba(47, 155, 255, 0.5), rgba(10, 120, 240, 0.4));
+  border-color: rgba(120, 190, 255, 0.6);
+  color: #fff;
 }
 
 .glass {
-  background: var(--glass);
-  backdrop-filter: blur(20px) saturate(180%);
-  -webkit-backdrop-filter: blur(20px) saturate(180%);
+  background: rgba(255, 255, 255, 0.06);
+  backdrop-filter: blur(24px) saturate(180%);
+  -webkit-backdrop-filter: blur(24px) saturate(180%);
+  border: 0.5px solid rgba(255, 255, 255, 0.1);
 }
 
-/* 棋盘格（透明背景） */
+/* 液态玻璃画布：多层渐变模拟玻璃厚度与光线折射 */
 .checkerboard {
-  background-image:
-    linear-gradient(45deg, #18191e 25%, transparent 25%),
-    linear-gradient(-45deg, #18191e 25%, transparent 25%),
-    linear-gradient(45deg, transparent 75%, #18191e 75%),
-    linear-gradient(-45deg, transparent 75%, #18191e 75%);
-  background-size: 22px 22px;
-  background-position: 0 0, 0 11px, 11px -11px, -11px 0;
-  background-color: #101115;
+  background:
+    /* 顶部受光 */
+    radial-gradient(ellipse 60% 35% at 50% 15%, rgba(255, 255, 255, 0.08), transparent 60%),
+    /* 中心蓝光 */
+    radial-gradient(ellipse 70% 50% at 50% 50%, rgba(100, 150, 255, 0.05), transparent 65%),
+    /* 底部反光 */
+    radial-gradient(ellipse 50% 25% at 50% 85%, rgba(180, 200, 255, 0.04), transparent 50%),
+    /* 基础深色玻璃 */
+    linear-gradient(180deg, #1a1d2e 0%, #121520 50%, #161928 100%);
 }
 
 /* 只做位移不做 opacity：隐藏窗口/离屏合成下动画时钟可能停在首帧，
@@ -306,4 +358,93 @@ select option {
 }
 .fade-in {
   animation: fadeIn 0.22s var(--ease) both;
+}
+
+/* ===================== frame:false 无边框 + Liquid-Glass 液态玻璃 ===================== */
+/* 透明窗口：根背景改为透明，由 inner 玻璃容器承载视觉 */
+html,
+body,
+#app {
+  background: transparent;
+}
+
+/* 无边框窗口：拖拽 / 禁止拖拽区域 */
+.drag-region {
+  -webkit-app-region: drag;
+  app-region: drag;
+}
+.no-drag-region {
+  -webkit-app-region: no-drag;
+  app-region: no-drag;
+}
+
+/* 外层包装：padding 露出透明边缘，模拟无边框窗口的悬浮外阴影 */
+.electron-window-wrap {
+  height: 100%;
+  box-sizing: border-box;
+  padding: 4px;
+  background: transparent;
+}
+/* 内层容器：承载「深色多彩光斑壁纸」。壁纸不透明（任何桌面/最大化下视觉稳定），
+   上层所有面板/卡片/按钮以半透明 + backdrop-filter 模糊这些光斑，形成强烈液态玻璃层次。 */
+.electron-window-inner {
+  position: relative;
+  height: 100%;
+  border-radius: 12px;
+  display: flex;
+  flex-direction: column;
+  overflow: visible;
+  background:
+    radial-gradient(1100px 760px at 10% -10%, rgba(64, 104, 255, 0.3), transparent 60%),
+    radial-gradient(980px 720px at 92% 12%, rgba(40, 170, 255, 0.22), transparent 60%),
+    radial-gradient(900px 720px at 72% 110%, rgba(170, 86, 255, 0.24), transparent 62%),
+    radial-gradient(720px 600px at 26% 66%, rgba(34, 202, 224, 0.1), transparent 60%),
+    linear-gradient(160deg, #151823 0%, #0d0f17 52%, #12101a 100%);
+  box-shadow: 0 8px 32px rgba(0, 0, 0, 0.5);
+}
+/* 内容裁剪容器：负责底部圆角，不干扰标题栏向下弹出的菜单 */
+.app-content-clip {
+  flex: 1;
+  min-height: 0;
+  border-radius: 0 0 12px 12px;
+  overflow: hidden;
+  background: transparent;
+}
+/* 自定义标题栏：顶部圆角，与 clip 拼成完整四角 */
+.custom-title-bar {
+  height: 38px;
+  display: flex;
+  align-items: center;
+  padding: 0 10px;
+  border-radius: 12px 12px 0 0;
+  flex-shrink: 0;
+  user-select: none;
+}
+
+/* 液态玻璃面板工具类：半透明 + 强模糊饱和 + 顶部高光 + 细描边 */
+.liquid-glass-panel {
+  background: rgba(255, 255, 255, 0.07);
+  backdrop-filter: blur(26px) saturate(185%);
+  -webkit-backdrop-filter: blur(26px) saturate(185%);
+  border: 0.5px solid rgba(255, 255, 255, 0.16);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.2),
+    0 10px 34px rgba(0, 0, 0, 0.38);
+  contain: layout style;
+}
+
+/* 最大化时：去边距 / 圆角 / 阴影，铺满整屏 */
+body.win-max .electron-window-wrap {
+  padding: 0;
+}
+body.win-max .electron-window-inner {
+  border-radius: 0;
+  box-shadow: none;
+  border: none;
+}
+body.win-max .custom-title-bar {
+  border-radius: 0;
+}
+body.win-max .app-content-clip {
+  border-radius: 0;
 }

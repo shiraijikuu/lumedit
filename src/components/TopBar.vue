@@ -10,6 +10,14 @@
       <button class="primary" @click="store.openPicker()">{{ t('topbar.openImage') }}</button>
       <button class="ghost" @click="store.openProjectFile()">{{ t('topbar.openProject') }}</button>
       <button class="ghost" :disabled="!store.hasImage" @click="store.saveProjectFile()">{{ t('topbar.saveProject') }}</button>
+      <button
+        class="ghost"
+        :disabled="!store.hasImage"
+        :title="t('topbar.closeImageTitle')"
+        @click="store.closeImage()"
+      >
+        {{ t('topbar.closeImage') }}
+      </button>
     </div>
 
     <div class="divider"></div>
@@ -75,6 +83,16 @@
     <div class="group">
       <button class="ghost" :disabled="!store.hasImage" @click="$emit('openExif')">{{ t('topbar.exif') }}</button>
       <button class="icon-btn lang-btn" @click="toggleLocale()">{{ otherLangLabel }}</button>
+      <button
+        class="ghost"
+        :title="t('topbar.agentAccessTitle')"
+        @click="$emit('openAgent')"
+      >
+        {{ t('topbar.agentAccess') }}
+      </button>
+      <button class="ghost" :title="t('topbar.shortcutsTitle')" @click="$emit('openShortcuts')">
+        {{ t('topbar.shortcuts') }}
+      </button>
       <button class="ghost" @click="$emit('checkUpdate')">{{ t('topbar.checkUpdate') }}</button>
     </div>
   </header>
@@ -86,7 +104,13 @@ import { useEditorStore } from '@/stores/editor';
 import { t, getLocale, toggleLocale } from '@/i18n';
 import AppLogo from '@/components/ui/AppLogo.vue';
 const store = useEditorStore();
-defineEmits<{ (e: 'checkUpdate'): void; (e: 'openAbout'): void; (e: 'openExif'): void }>();
+defineEmits<{
+  (e: 'checkUpdate'): void;
+  (e: 'openAbout'): void;
+  (e: 'openExif'): void;
+  (e: 'openAgent'): void;
+  (e: 'openShortcuts'): void;
+}>();
 const otherLangLabel = computed(() => (getLocale() === 'zh-CN' ? 'EN' : '中'));
 </script>
 
@@ -100,10 +124,12 @@ const otherLangLabel = computed(() => (getLocale() === 'zh-CN' ? 'EN' : '中'));
   padding: 0 14px;
   border-bottom: 1px solid var(--line);
   z-index: 10;
+  contain: layout style;
 }
 .brand {
   display: flex;
   align-items: baseline;
+  flex: none;
   gap: 7px;
   margin-right: 6px;
   cursor: pointer;
@@ -128,6 +154,7 @@ const otherLangLabel = computed(() => (getLocale() === 'zh-CN' ? 'EN' : '中'));
 .brand-sub {
   font-size: 11px;
   color: var(--txt-2);
+  white-space: nowrap;
 }
 .group {
   display: flex;

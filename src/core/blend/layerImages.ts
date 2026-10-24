@@ -5,7 +5,8 @@ import { decodeAnyImageBitmap } from '@/core/image/imageLoader';
 /** 预览端叠加层最长边，避免多个 RAW 图层占满内存 / 显存；导出 Worker 仍使用全分辨率。 */
 export const BLEND_PREVIEW_MAX_EDGE = 2000;
 
-async function downscaleLayerBitmap(bitmap: ImageBitmap, maxEdge: number): Promise<ImageBitmap> {
+/** 按最长边等比降采样位图（超过 maxEdge 才缩，小图原样返回，不放大）；导出供冒烟锁定内存契约 */
+export async function downscaleLayerBitmap(bitmap: ImageBitmap, maxEdge: number): Promise<ImageBitmap> {
   const longest = Math.max(bitmap.width, bitmap.height);
   if (maxEdge <= 0 || longest <= maxEdge) return bitmap;
   const scale = maxEdge / longest;

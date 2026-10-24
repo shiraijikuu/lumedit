@@ -1,0 +1,96 @@
+# 对外发布档（basic）：LUMEDIT_TIER=basic。
+# 2026-10-13 档位政策后 basic 不再是「无 AI 纯净版」：携带 redistribution=allowed 的内置模型
+# 与所需推理运行时；blocked（sharpen / face-parsing）与 pending（llm / style-embed / denoise /
+# super-res）一律不打包。
+# 门禁两道：scripts/check-asar.mjs（产物层，fail-closed）+ src/core/ai/registry.ts（源码层）。
+# 改这里之前先看 THIRD_PARTY_NOTICES.md 与 build/ai-models/manifest.json 的 redistribution 字段。
+appId: com.lumedit.desktop
+productName: LumEdit
+copyright: Copyright © 2026 LumEdit
+directories:
+  output: release
+  buildResources: build
+files:
+  - dist/**/*
+  - dist-electron/**/*
+  - "!dist-electron/main.es.mjs"
+  - package.json
+  # 不再剔除 dist/ort 与 onnxruntime-web：Release 档携带 allowed 模型后需要 Web 推理运行时
+# 原生 AI 推理依赖含 .node/.dll，必须解出 asar（asar 内无法加载原生模块）。
+# allowed 模型中 masking / portrait-matting / inpaint 走原生推理，因此 basic 也需要这三族依赖。
+asarUnpack:
+  - "**/node_modules/onnxruntime-node/**"
+  - "**/node_modules/sharp/**"
+  - "**/node_modules/@img/**"
+extraResources:
+  # 只携带 redistribution=allowed 的模型与对应许可/归属文件；manifest 一并放入，
+  # 供主进程 aiRuntimePresent() 与 redistributableNativeFeatures() 读取。
+  # 增删模型时必须同步 scripts/gen-ai-manifest.mjs 与 scripts/check-asar.mjs 的断言。
+  - from: build/ai-models
+    to: ai-models
+    filter:
+      - manifest.json
+      - LICENSE-EfficientSAM.txt
+      - ATTRIBUTION-YuNet.txt
+      - efficientsam-ti-web-basic-1024.onnx
+      - birefnet-portrait-fp16.onnx
+      - migan-inpaint.onnx
+      - depth-anything-small-fp16.onnx
+      - birefnet-lite-fp16.onnx
+      - face-detect-yunet.onnx
+  - from: build/libraw
+    to: libraw
+    filter:
+      - "**/*"
+  # 随附许可原文与归属声明（Apache-2.0 §4 / MIT 的再分发条件）。
+  # 只带本档实际随包模型对应的那几份；Qwen 的许可随 llm 一起不进对外档。
+  # check-asar.mjs 会逐个随包模型断言其许可文本在包内（fail-closed）。
+  - from: licenses
+    to: licenses
+    filter:
+      - LICENSE-Apache-2.0.txt
+      - LICENSE-BiRefNet.txt
+      - LICENSE-EfficientSAM-upstream.txt
+      - LICENSE-MI-GAN-HF.txt
+      - LICENSE-MI-GAN-WEIGHTS.txt
+      - LICENSE-YuNet-upstream.txt
+  - from: THIRD_PARTY_NOTICES.md
+    to: THIRD_PARTY_NOTICES.md
+  # MCP 服务（外部智能体接管本软件用）。只随包不生效：桥接默认关闭，
+  # 需用户在设置里显式开启才监听本机回环端口。
+  - from: mcp
+    to: lumedit-mcp
+    filter:
+      - "**/*.mjs"
+# 只保留中英两套 Chromium 语言包（其余约 38MB 裁掉）；应用自身界面语言由内置 i18n 提供
+electronLanguages:
+  - zh-CN
+  - en-US
+win:
+  # 与 AI 版一致：不再出 portable。electron-builder 的 NSIS portable 模板每次启动都会
+  # 全量解压到 %TEMP% 再在退出时删掉（见 app-builder-lib/templates/nsis/portable.nsi），
+  # 启动慢且数据/缓存都不稳定；统一只出安装版。
+  target:
+    - target: nsis
+      arch: [x64]
+  icon: build/icon.ico
+nsis:
+  # NSIS 编译器已全局换成 NSISBI（见 scripts/setup-nsisbi.mjs，AI 版超 2GB 需要它），
+  # 它的语言文件与 electron-builder 期望的 3.0.4.1 有小差异，会报回退警告；
+  # 默认 warningsAsErrors=true 会把警告当致命错误，这里关掉。
+  warningsAsErrors: false
+  oneClick: false
+  perMachine: false
+  allowToChangeInstallationDirectory: true
+  createDesktopShortcut: true
+  shortcutName: LumEdit 光影轻修
+  installerIcon: build/icon.ico
+  uninstallerIcon: build/icon.ico
+  artifactName: LumEdit-${version}-setup.${ext}
+  include: build/installer.nsh
+asar: true
+publish:
+  - provider: github
+    owner: shiraijikuu
+    repo: lumedit
+    releaseType: release

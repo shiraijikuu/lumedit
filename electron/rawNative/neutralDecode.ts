@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
 import { encodePng8 } from './pngEncode';
+import { resolveDecodeSource } from './ansiSourcePath';
 import { rawFrameCrop, type RawFrameRequest } from '../../src/core/image/rawFrame';
 import { RAW_NEUTRAL_DECODE } from '../../src/core/raw/rawDecodeTypes';
 import { RawDevelopError, rawDevelopFailure } from '../rawDevelopErrors';
@@ -104,16 +105,20 @@ export function installNeutralDecode(port: Port): void {
     // +M/-o 8 bakes its embedded-or-built-in camera matrix into Rec.2020/D65 once.
     // -4 is linear 16-bit; -W/-b 1 prevent auto exposure; -H 1 disables highlight
     // reconstruction. No OEM appearance profile, tone curve or ACES is applied.
-    const args = ['-w', '-W', '-4', '+M', '-o', '8', '-b', '1', '-H', '1', '-q', req.quality === 'high' ? '3' : '2', '-Z', '-', req.rawPath];
     port.postMessage({ type: 'progress', requestId: req.requestId, phase: 'demosaic', ratio: 0.05 });
     const space = (): number => { const disk = fs.statfsSync(req.workDir); return disk.bavail * disk.bsize; };
     assertNeutralOutputBudget(0, 0, space());
     const outputFd = fs.openSync(ppm, 'wx', 0o600);
+    // Resolved after the output file exists so a throw above cannot leave a staged copy behind.
+    // The source argument may be a bare file name resolved against `source.cwd`: LibRaw opens
+    // paths through the ANSI codepage, so a non-ASCII path is unreachable for it (see ansiSourcePath).
+    const source = resolveDecodeSource(req.rawPath, req.workDir);
+    const args = ['-w', '-W', '-4', '+M', '-o', '8', '-b', '1', '-H', '1', '-q', req.quality === 'high' ? '3' : '2', '-Z', '-', source.argument];
     try {
       await new Promise<void>((resolve, reject) => {
         let written = 0;
         let failure: Error | undefined;
-        child = spawn(exe, args, { cwd: req.workDir, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
+        child = spawn(exe, args, { cwd: source.cwd, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
         child.stdout?.on('data', (bytes: Buffer) => {
           if (failure) return;
           try {
@@ -130,7 +135,7 @@ export function installNeutralDecode(port: Port): void {
         // close follows stdout drain, so no callback writes after fd cleanup.
         child.on('close', (code) => failure ? reject(failure) : code === 0 ? resolve() : reject(new Error('LibRaw failed')));
       });
-    } finally { fs.closeSync(outputFd); }
+    } finally { fs.closeSync(outputFd); source.dispose(); }
     check();
     const fd = fs.openSync(ppm, 'r');
     try {

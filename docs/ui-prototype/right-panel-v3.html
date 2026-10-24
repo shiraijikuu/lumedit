@@ -1,0 +1,555 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<title>LumEdit 侧栏重构原型 v3 · 原版配色</title>
+<style>
+/* ============================================================
+   本原型的配色 1:1 取自 src/styles/global.css 与
+   ui/CollapseSection.vue、RightPanel.vue 的真实值，未自造颜色。
+   ============================================================ */
+:root{
+  --bg-canvas:#0b0c0f; --bg-0:#141519; --bg-1:#1a1b20; --bg-2:#22232a; --bg-3:#2c2d36;
+  --glass:rgba(255,255,255,.06); --line:rgba(255,255,255,.09); --line-strong:rgba(255,255,255,.16);
+  --txt-0:#f4f5f9; --txt-1:#b4bac7; --txt-2:#7a8090;
+  --accent:#0a84ff; --accent-hover:#339cff; --accent-soft:rgba(10,132,255,.18);
+  --ok:#30d158; --warn:#ffd60a;
+  --radius-lg:12px; --radius:9px; --radius-sm:6px;
+  --ease:cubic-bezier(.22,.8,.32,1);
+}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{height:100%;overflow:hidden;background:var(--bg-canvas);color:var(--txt-0);
+  font-family:-apple-system,BlinkMacSystemFont,'SF Pro Text','Segoe UI','Microsoft YaHei',system-ui,sans-serif;
+  font-size:13px;user-select:none;-webkit-font-smoothing:antialiased}
+
+/* 窗口壁纸：多彩光斑（原版 .electron-window-inner） */
+.wrap{height:100%;padding:4px;background:transparent}
+.inner{position:relative;height:100%;border-radius:12px;display:flex;flex-direction:column;overflow:hidden;
+  background:
+    radial-gradient(1100px 760px at 10% -10%, rgba(64,104,255,.3), transparent 60%),
+    radial-gradient(980px 720px at 92% 12%, rgba(40,170,255,.22), transparent 60%),
+    radial-gradient(900px 720px at 72% 110%, rgba(170,86,255,.24), transparent 62%),
+    radial-gradient(720px 600px at 26% 66%, rgba(34,202,224,.1), transparent 60%),
+    linear-gradient(160deg,#151823 0%,#0d0f17 52%,#12101a 100%);
+  box-shadow:0 8px 32px rgba(0,0,0,.5)}
+
+/* ---- 标题栏 ---- */
+.titlebar{height:38px;display:flex;align-items:center;padding:0 10px;border-radius:12px 12px 0 0;flex-shrink:0;gap:8px}
+.brand{display:flex;align-items:baseline;gap:6px;font-weight:600;font-size:13px}
+.brand-mark{width:24px;height:24px;align-self:center;flex:none;border-radius:22%}
+.brand-name{color:var(--txt-0);font-size:14px;font-weight:600;letter-spacing:.2px}
+.brand-sub{font-size:10.5px;color:var(--txt-2);font-weight:400}
+.spacer{flex:1}
+.tb-btn{width:28px;height:24px;display:grid;place-items:center;border-radius:6px;
+  background:rgba(255,255,255,.05);border:.5px solid rgba(255,255,255,.12);color:var(--txt-1);font-size:11px;cursor:pointer}
+.tb-btn:hover{background:rgba(255,255,255,.12)}
+
+/* ---- 通用按钮（原版 button 基础样式） ---- */
+button{font-family:inherit;font-size:12.5px;font-weight:500;color:var(--txt-0);
+  background:rgba(255,255,255,.07);border:.5px solid rgba(255,255,255,.13);border-radius:var(--radius-sm);
+  padding:6px 12px;cursor:pointer;white-space:nowrap;letter-spacing:.2px;
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.13),0 2px 8px rgba(0,0,0,.2);
+  transition:background .14s var(--ease),box-shadow .14s var(--ease)}
+button:hover{background:rgba(255,255,255,.13)}
+button:active{transform:scale(.97)}
+button.primary{background:linear-gradient(180deg,#2f9bff 0%,#0a78f0 100%);border-color:rgba(255,255,255,.28);color:#fff;
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.35),0 4px 14px rgba(10,120,255,.45)}
+button.primary:hover{background:linear-gradient(180deg,#45a6ff 0%,#1684f5 100%)}
+button.ghost{background:rgba(255,255,255,.03);border-color:rgba(255,255,255,.1);color:var(--txt-1);box-shadow:none}
+button.ghost:hover{background:rgba(255,255,255,.08);color:var(--txt-0)}
+button:disabled{opacity:.35;cursor:not-allowed;box-shadow:none}
+
+/* ---- TopBar ---- */
+.topbar{display:flex;align-items:center;gap:6px;padding:7px 12px;
+  border-bottom:.5px solid rgba(255,255,255,.09);background:rgba(255,255,255,.03);flex-shrink:0}
+.divider{width:1px;height:18px;background:rgba(255,255,255,.12);margin:0 4px}
+.icon-btn{width:30px;padding:6px 0;text-align:center}
+.text-icon{width:auto;padding:6px 9px;font-size:12px}
+
+/* ---- 主区 ---- */
+.main{flex:1;display:flex;min-height:0}
+.canvas{flex:1;position:relative;
+  background:
+    radial-gradient(ellipse 60% 35% at 50% 15%, rgba(255,255,255,.08), transparent 60%),
+    radial-gradient(ellipse 70% 50% at 50% 50%, rgba(100,150,255,.05), transparent 65%),
+    radial-gradient(ellipse 50% 25% at 50% 85%, rgba(180,200,255,.04), transparent 50%),
+    linear-gradient(180deg,#1a1d2e 0%,#121520 50%,#161928 100%)}
+.canvas-hint{position:absolute;inset:0;display:grid;place-items:center;color:var(--txt-2);font-size:12.5px;letter-spacing:.5px}
+
+/* ---- 右侧栏 ---- */
+.panel{width:330px;flex:none;display:flex;flex-direction:column;
+  background:rgba(255,255,255,.07);backdrop-filter:blur(26px) saturate(185%);-webkit-backdrop-filter:blur(26px) saturate(185%);
+  border-left:.5px solid rgba(255,255,255,.12)}
+.tab-bar{padding:10px 12px;border-bottom:.5px solid rgba(255,255,255,.09);background:rgba(255,255,255,.03)}
+.tabs{display:grid;grid-template-columns:repeat(5,1fr);row-gap:4px}
+.tabs button{font-size:11.5px;padding:5px 0;display:flex;flex-direction:column;align-items:center;gap:3px}
+.tab-ico{width:15px;height:15px;stroke:currentColor;fill:none;stroke-width:1.6}
+.tabs button.active{background:linear-gradient(180deg,rgba(47,155,255,.5),rgba(10,120,240,.4));
+  border-color:rgba(120,190,255,.6);color:#fff}
+.tab-body{flex:1;overflow-y:auto;padding-bottom:8px}
+
+/* ---- 折叠分组（原样复制 CollapseSection.vue） ---- */
+.collapse-section{margin:8px 10px;border-radius:12px;border:.5px solid rgba(255,255,255,.12);
+  background:rgba(255,255,255,.05);backdrop-filter:blur(22px) saturate(175%);-webkit-backdrop-filter:blur(22px) saturate(175%);
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.12),0 4px 16px rgba(0,0,0,.22);overflow:hidden}
+.collapse-head{width:100%;display:flex;align-items:center;gap:7px;padding:11px 13px;background:transparent;
+  border:none;border-radius:12px;text-align:left;box-shadow:none}
+.collapse-head:hover{background:rgba(255,255,255,.06)}
+.collapse-head:active{transform:none}
+.chevron{width:11px;height:11px;color:var(--txt-2);transition:transform .18s var(--ease);flex:none}
+.collapse-section:not(.open) .chevron{transform:rotate(-90deg)}
+.collapse-title{flex:1;font-size:11px;font-weight:600;letter-spacing:1px;text-transform:uppercase;color:var(--txt-2)}
+.collapse-actions{display:inline-flex;align-items:center;gap:6px}
+.collapse-body{padding:2px 13px 13px}
+
+/* PRO 徽章：原版为蓝色系（截图 4 实证），不用 amber */
+.pro{font-size:9.5px;font-weight:700;letter-spacing:.6px;padding:2px 5px;border-radius:4px;
+  background:var(--accent-soft);color:var(--accent-hover);border:.5px solid rgba(10,132,255,.35)}
+
+/* ---- 滑块（原版 SliderRow） ---- */
+.slider-row{display:grid;grid-template-columns:52px 1fr 56px;align-items:center;gap:10px;height:30px}
+.slider-row label{font-size:12.5px;color:var(--txt-1);white-space:nowrap}
+input[type=range]{-webkit-appearance:none;appearance:none;width:100%;height:20px;background:transparent;cursor:pointer;margin:-2px 0}
+input[type=range]::-webkit-slider-runnable-track{height:4px;border-radius:2px;background:rgba(255,255,255,.12);
+  box-shadow:inset 0 1px 2px rgba(0,0,0,.35)}
+input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:14px;height:14px;margin-top:-5px;border-radius:50%;
+  background:radial-gradient(circle at 35% 30%,#fff,#d6dbe6);box-shadow:0 1px 4px rgba(0,0,0,.5)}
+.val{width:56px;box-sizing:border-box;text-align:right;font-variant-numeric:tabular-nums;font-size:12px;border-radius:7px}
+.val-btn{position:relative;padding:4px 6px;border:1px solid var(--line);background:var(--glass);color:var(--txt-0);cursor:text}
+.val-btn:hover{background:var(--bg-2);border-color:var(--line-strong)}
+.pen{position:absolute;left:4px;top:50%;transform:translateY(-50%);width:9px;height:9px;fill:var(--txt-2);opacity:0;pointer-events:none}
+.val-btn:hover .pen{opacity:.75}
+.val-edit{padding:4px 6px;background:var(--bg-0);border:1px solid var(--accent);color:var(--txt-0);outline:none}
+input[type=number]{-moz-appearance:textfield}
+input[type=number]::-webkit-outer-spin-button,input[type=number]::-webkit-inner-spin-button{-webkit-appearance:none;margin:0}
+
+/* ---- 其他控件 ---- */
+.row{display:flex;align-items:center;gap:8px}
+.switch{position:relative;width:42px;height:25px;border-radius:13px;background:rgba(255,255,255,.15);
+  box-shadow:inset 0 1px 3px rgba(0,0,0,.45);transition:background .18s var(--ease);cursor:pointer;flex:none}
+.switch::after{content:'';position:absolute;top:2px;left:2px;width:21px;height:21px;border-radius:50%;
+  background:radial-gradient(circle at 35% 30%,#fff,#e3e7f0);box-shadow:0 2px 5px rgba(0,0,0,.45);transition:transform .18s var(--ease)}
+.switch.on{background:linear-gradient(180deg,#3ddc64 0%,#20b648 100%);box-shadow:inset 0 1px 0 rgba(255,255,255,.3),0 2px 8px rgba(40,200,90,.3)}
+.switch.on::after{transform:translateX(17px)}
+.chips{display:flex;flex-wrap:wrap;gap:6px}
+.chip{padding:4px 10px;border-radius:14px;background:rgba(255,255,255,.06);border:.5px solid rgba(255,255,255,.13);
+  color:var(--txt-1);font-size:11.5px;cursor:pointer;transition:all .14s var(--ease);backdrop-filter:blur(12px)}
+.chip:hover{color:var(--txt-0);border-color:var(--line-strong);background:rgba(255,255,255,.1)}
+.chip.active{background:linear-gradient(180deg,rgba(47,155,255,.5),rgba(10,120,240,.4));border-color:rgba(120,190,255,.6);color:#fff}
+.segmented{display:flex;background:rgba(255,255,255,.06);border:.5px solid rgba(255,255,255,.1);border-radius:11px;padding:3px;gap:3px;
+  box-shadow:inset 0 1px 3px rgba(0,0,0,.3),inset 0 0 0 .5px rgba(255,255,255,.06)}
+.segmented button{flex:1;background:transparent;border:none;border-radius:8px;padding:7px 4px;color:rgba(255,255,255,.55);
+  font-size:12px;font-weight:500;box-shadow:none}
+.segmented button.active{background:linear-gradient(180deg,rgba(255,255,255,.2) 0%,rgba(255,255,255,.1) 50%,rgba(255,255,255,.05) 100%);
+  color:#fff;border:.5px solid rgba(255,255,255,.22);
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.28),inset 0 -1px 0 rgba(0,0,0,.12),0 2px 10px rgba(0,0,0,.25);font-weight:600}
+.note{font-size:11px;color:var(--txt-2);line-height:1.6;margin-top:10px}
+.sub-title{font-size:11px;font-weight:600;color:var(--txt-2);letter-spacing:1px;text-transform:uppercase;margin:12px 0 8px;
+  display:flex;align-items:center;justify-content:space-between}
+input[type=text]{width:100%;font-family:inherit;font-size:12.5px;color:var(--txt-0);background:rgba(255,255,255,.06);
+  border:.5px solid rgba(255,255,255,.14);border-radius:var(--radius-sm);padding:6px 9px;outline:none}
+input[type=text]::placeholder{color:var(--txt-2)}
+.lut-grid{display:grid;grid-template-columns:repeat(2,1fr);gap:7px}
+.lut-card{padding:8px;border-radius:9px;background:rgba(255,255,255,.05);border:.5px solid rgba(255,255,255,.12);cursor:pointer;
+  transition:all .14s var(--ease)}
+.lut-card:hover{background:rgba(255,255,255,.1);border-color:var(--line-strong)}
+.lut-sw{height:26px;border-radius:5px;margin-bottom:5px}
+.lut-name{font-size:11px;color:var(--txt-1);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pad{height:120px;border-radius:9px;border:.5px solid rgba(255,255,255,.14);position:relative;overflow:hidden;
+  background:conic-gradient(from 210deg at 50% 50%,#3a6ea5,#8fae7b,#c9a86a,#8a5f7a,#4a5f8a,#3a6ea5)}
+.pad::after{content:'';position:absolute;left:50%;top:50%;width:11px;height:11px;margin:-5.5px 0 0 -5.5px;border-radius:50%;
+  background:#fff;box-shadow:0 0 0 1.5px rgba(0,0,0,.45)}
+.mini-btn{padding:3px 8px;font-size:11px}
+.stack{display:flex;flex-direction:column;gap:7px}
+.zoom-ctl{display:flex;align-items:center;gap:4px}
+
+/* ---- StatusBar ---- */
+.statusbar{display:flex;align-items:center;padding:5px 12px;flex-shrink:0;
+  border-top:.5px solid rgba(255,255,255,.09);background:rgba(255,255,255,.03);font-size:11.5px;color:var(--txt-2);gap:12px}
+.statusbar .left{display:flex;align-items:center;gap:10px}
+.statusbar .right{display:flex;align-items:center;gap:10px;flex:none}
+.sb-btn{width:24px;height:20px;display:grid;place-items:center;border-radius:5px;background:rgba(255,255,255,.06);
+  border:.5px solid rgba(255,255,255,.12);color:var(--txt-1);font-size:11px;cursor:pointer;padding:0}
+.sb-btn:hover{background:rgba(255,255,255,.12)}
+.file-name{color:var(--txt-1);font-weight:500}
+.update-state{font-size:11px;color:#ffd60a;cursor:pointer;padding:2px 8px;border-radius:5px;
+  background:rgba(255,214,10,.08);border:.5px solid rgba(255,214,10,.3)}
+.update-state:hover{background:rgba(255,214,10,.15)}
+
+/* ---- SocialBar（RightPanel 底部，作者主页） ---- */
+.social-bar{flex:none;display:flex;align-items:center;justify-content:space-between;gap:8px;padding:9px 12px;
+  border-top:.5px solid rgba(255,255,255,.1);background:rgba(255,255,255,.04);
+  backdrop-filter:blur(20px) saturate(170%);-webkit-backdrop-filter:blur(20px) saturate(170%)}
+.social-author{font-size:11.5px;font-weight:600;letter-spacing:.4px;color:#9aa1b2;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.social-links{display:flex;align-items:center;gap:4px;flex:none}
+.social-btn{display:inline-flex;align-items:center;justify-content:center;width:32px;height:32px;padding:0;
+  border:1px solid transparent;border-radius:9px;background:transparent;color:#9aa1b2;cursor:pointer;transition:all .15s var(--ease)}
+.social-btn:hover{color:var(--txt-0);background:rgba(255,255,255,.08);border-color:rgba(255,255,255,.16)}
+.social-btn svg{width:18px;height:18px;fill:currentColor}
+
+/* ---- PromptStyle（原样复制 PromptStylePanel.vue 真实样式） ---- */
+.prompt-style{margin:10px 12px 4px;padding:13px 13px 12px;border-radius:16px;
+  border:1px solid rgba(120,128,144,.22);
+  background:linear-gradient(135deg,rgba(10,132,255,.14),rgba(191,90,242,.12));
+  display:flex;flex-direction:column;gap:9px;backdrop-filter:blur(18px) saturate(160%);-webkit-backdrop-filter:blur(18px) saturate(160%)}
+.ps-head{display:flex;align-items:center;gap:10px}
+.ps-badge{flex:none;width:32px;height:32px;border-radius:10px;display:flex;align-items:center;justify-content:center;
+  font-size:17px;color:#fff;background:linear-gradient(135deg,#0a84ff,#5e5ce6);
+  box-shadow:0 4px 12px rgba(10,132,255,.32)}
+.ps-titles{display:flex;flex-direction:column;gap:1px}
+.ps-titles strong{font-size:14px;font-weight:700;color:var(--txt-0);white-space:nowrap}
+.ps-titles small{font-size:10.5px;line-height:1.35;color:var(--txt-2)}
+.ps-row{display:flex;gap:7px}
+.ps-input{flex:1;min-width:0;font-size:12.5px;color:var(--txt-0);
+  background:rgba(255,255,255,.06);border:.5px solid rgba(255,255,255,.14);border-radius:8px;padding:7px 10px;outline:none}
+.ps-input::placeholder{color:var(--txt-2)}
+.ps-input:focus{border-color:var(--accent);background:rgba(255,255,255,.09)}
+.ps-go{padding:7px 14px;font-size:12.5px;font-weight:600;color:#fff;
+  background:linear-gradient(180deg,#2f9bff,#0a78f0);border:.5px solid rgba(255,255,255,.28);border-radius:8px;cursor:pointer;
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.35),0 4px 14px rgba(10,120,255,.45)}
+.ps-chips{display:flex;flex-wrap:wrap;gap:6px}
+.ps-chip{padding:5px 11px;border-radius:14px;background:rgba(255,255,255,.08);border:.5px solid rgba(255,255,255,.16);
+  color:var(--txt-1);font-size:11.5px;cursor:pointer}
+.ps-chip:hover{color:var(--txt-0);background:rgba(255,255,255,.14)}
+.ps-auto{width:100%;padding:9px;font-size:12.5px;font-weight:600;color:#fff;
+  background:linear-gradient(180deg,#2f9bff,#0a78f0);border:.5px solid rgba(255,255,255,.28);border-radius:10px;cursor:pointer;
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.35),0 4px 14px rgba(10,120,255,.45);letter-spacing:.3px}
+
+::-webkit-scrollbar{width:8px;height:8px}
+::-webkit-scrollbar-thumb{background:rgba(255,255,255,.15);border-radius:4px}
+::-webkit-scrollbar-thumb:hover{background:rgba(255,255,255,.26)}
+::-webkit-scrollbar-track{background:transparent}
+</style>
+</head>
+<body>
+<div class="wrap"><div class="inner">
+
+  <!-- 标题栏 -->
+  <div class="titlebar">
+    <div class="brand"><span>LumEdit</span><span class="brand-sub">光影轻修</span></div>
+    <div class="spacer"></div>
+    <div class="tb-btn">─</div><div class="tb-btn">□</div><div class="tb-btn">✕</div>
+  </div>
+
+  <!-- 顶栏 -->
+  <div class="topbar">
+    <!-- 真实 AppLogo（src/components/ui/AppLogo.vue，24px） -->
+    <div class="brand" title="LumEdit">
+      <svg class="brand-mark" viewBox="0 0 1024 1024" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+        <defs>
+          <linearGradient id="applogo-bg" x1="0" y1="0" x2="1" y2="1">
+            <stop offset="0" stop-color="#0A84FF" /><stop offset="0.55" stop-color="#5E5CE6" /><stop offset="1" stop-color="#BF5AF2" />
+          </linearGradient>
+          <linearGradient id="applogo-lut" x1="0" y1="0" x2="1" y2="0">
+            <stop offset="0" stop-color="#34C8FF" /><stop offset="0.2" stop-color="#0A84FF" /><stop offset="0.42" stop-color="#5E5CE6" />
+            <stop offset="0.62" stop-color="#FF375F" /><stop offset="0.82" stop-color="#FF9F0A" /><stop offset="1" stop-color="#FFD60A" />
+          </linearGradient>
+        </defs>
+        <rect x="0" y="0" width="1024" height="1024" rx="230" fill="url(#applogo-bg)" />
+        <text x="512" y="508" text-anchor="middle" dominant-baseline="central"
+              font-family="Segoe UI, system-ui, -apple-system, Arial, sans-serif"
+              font-size="452" font-weight="800" letter-spacing="-18" fill="#ffffff">LE</text>
+        <rect x="266" y="716" width="492" height="42" rx="21" fill="url(#applogo-lut)" opacity="0.96" />
+      </svg>
+      <span class="brand-name">LumEdit</span>
+      <span class="brand-sub">光影轻修</span>
+    </div>
+    <div class="divider"></div>
+    <button class="primary">打开图片</button>
+    <button class="ghost">打开工程</button>
+    <button class="ghost">保存工程</button>
+    <div class="divider"></div>
+    <button class="ghost icon-btn" title="撤销">↶</button>
+    <button class="ghost icon-btn" title="重做">↷</button>
+    <div class="divider"></div>
+    <button class="ghost icon-btn" title="复制">⧉</button>
+    <button class="ghost icon-btn" title="粘贴">⎘</button>
+    <div class="divider"></div>
+    <button class="ghost text-icon">↻ 原图</button>
+    <button class="ghost icon-btn" title="警告">⚠</button>
+    <div class="spacer"></div>
+    <button class="ghost icon-btn" title="信息">ⓘ</button>
+    <button class="ghost text-icon">EN</button>
+    <button class="ghost">检查更新</button>
+  </div>
+
+  <!-- 主区 -->
+  <div class="main">
+    <div class="canvas"><div class="canvas-hint">画布区域（原型不渲染图像）</div></div>
+
+    <div class="panel">
+      <div class="tab-bar"><div class="tabs" id="tabs"></div></div>
+      <div class="tab-body" id="body"></div>
+      <!-- 作者主页 bar（RightPanel 底部，原样保留） -->
+      <div class="social-bar">
+        <span class="social-author">shiraijikuu</span>
+        <div class="social-links">
+          <button class="social-btn" title="抖音"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M19.59 6.69a4.83 4.83 0 0 1-3.77-4.25V2h-3.45v13.67a2.89 2.89 0 0 1-5.2 1.74 2.89 2.89 0 0 1 2.31-4.64c.29 0 .58.05.85.13V9.4a6.33 6.33 0 1 0 5.77 6.3V8.84a8.16 8.16 0 0 0 4.77 1.52V6.91l-1.28-.22z"/></svg></button>
+          <button class="social-btn" title="哔哩哔哩"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M17.813 4.653h.854c1.51.054 2.769.578 3.773 1.573 1.004.995 1.524 2.249 1.56 3.76v7.36c-.036 1.51-.556 2.769-1.56 3.773s-2.262 1.524-3.773 1.56H5.333c-1.51-.036-2.769-.556-3.773-1.56S.036 18.858 0 17.347v-7.36c.036-1.511.556-2.765 1.56-3.76 1.004-.995 2.262-1.519 3.773-1.574h.774l-1.174-1.12a1.234 1.234 0 0 1-.373-.906c0-.356.124-.658.373-.907l.027-.027c.267-.249.573-.373.92-.373.347 0 .653.124.92.373L9.653 4.44c.071.071.134.142.187.213h4.267a.836.836 0 0 1 .16-.213l2.853-2.747c.267-.249.573-.373.92-.373.347 0 .662.151.929.4.267.249.391.551.391.907 0 .355-.124.657-.373.906zM5.333 7.24c-.746.018-1.373.276-1.88.773-.506.498-.769 1.13-.786 1.894v7.52c.017.764.28 1.395.786 1.893.507.498 1.134.756 1.88.773h13.334c.746-.017 1.373-.275 1.88-.773.506-.498.769-1.129.786-1.893v-7.52c-.017-.765-.28-1.396-.786-1.894-.507-.497-1.134-.755-1.88-.773zM8 11.107c.373 0 .684.124.933.373.25.249.383.569.4.96v1.173c-.017.391-.15.711-.4.96-.249.25-.56.374-.933.374s-.684-.125-.933-.374c-.25-.249-.383-.569-.4-.96V12.44c0-.373.129-.689.386-.947.258-.257.574-.386.947-.386zm8 0c.373 0 .684.124.933.373.25.249.383.569.4.96v1.173c-.017.391-.15.711-.4.96-.249.25-.56.374-.933.374s-.684-.125-.933-.374c-.25-.249-.383-.569-.4-.96V12.44c.017-.391.15-.711.4-.96.249-.249.56-.373.933-.373z"/></svg></button>
+          <button class="social-btn" title="GitHub"><svg viewBox="0 0 16 16" fill="currentColor"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27s1.36.09 2 .27c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8z"/></svg></button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 底栏：照搬 StatusBar.vue 真实布局（位置示意，不演示 v-if 条件） -->
+  <div class="statusbar">
+    <div class="left">
+      <span class="file-name">_ELY0141.ARW</span>
+      <span>4608 × 3072</span>
+      <span>ARW</span>
+      <span>◎ GPS</span>
+    </div>
+    <div class="spacer"></div>
+    <div class="right">
+      <span class="update-state">检查更新</span>
+      <div class="zoom-ctl">
+        <div class="sb-btn">−</div><span>100%</span><div class="sb-btn">+</div><div class="sb-btn" style="width:auto;padding:0 6px">适配</div>
+      </div>
+    </div>
+  </div>
+
+</div></div>
+
+<script>
+/* ============ 图标 ============ */
+const ICO = {
+  color:'<path d="M12 2a10 10 0 100 20 5 5 0 000-10 5 5 0 010-10z"/>',
+  effects:'<path d="M12 2l2.2 6.3L21 9.5l-5.3 4 1.6 6.5L12 16.8 6.7 20l1.6-6.5L3 9.5l6.8-1.2z"/>',
+  correct:'<path d="M3 17l6-6 4 4 8-8"/><path d="M21 7l-5 0 5 0 0 5"/>',
+  compose:'<rect x="3" y="3" width="9" height="9" rx="2"/><rect x="12" y="12" width="9" height="9" rx="2"/>',
+  output:'<path d="M12 3v12"/><path d="M7 10l5 5 5-5"/><path d="M3 20h18"/>'
+};
+
+/* ============ 控件工厂 ============ */
+function sliders(list){
+  return list.map(s=>{
+    const v = (s.v>0?'+':'')+s.v.toFixed(2);
+    return `<div class="slider-row"><label>${s.n}</label>
+      <input type="range" min="${s.min??-1}" max="${s.max??1}" step="0.01" value="${s.v}">
+      <button class="val val-btn" onclick="editVal(this)">${v}<svg class="pen" viewBox="0 0 12 12"><path d="M8.6 1.2l2.2 2.2-6 6-2.9.7.7-2.9z"/></svg></button>
+    </div>`;
+  }).join('');
+}
+const chips = (list,ai=0)=>`<div class="chips">${list.map((c,i)=>`<div class="chip${i===ai?' active':''}" onclick="pick(this)">${c}</div>`).join('')}</div>`;
+const note = t=>`<div class="note">${t}</div>`;
+const sub  = (t,r)=>`<div class="sub-title">${t}${r?'<button class="mini-btn ghost">重置</button>':''}</div>`;
+
+/* ============ 分组数据（按真实密度还原） ============ */
+const CATS = [
+{ id:'color', name:'调色', groups:[
+  /* 风格提示放第一位：与 RightPanel.vue 中 PromptStylePanel 先于 AdjustPanel 渲染一致 */
+  { t:'风格提示', open:1, html:
+      '<div class="prompt-style">'
+      + '<div class="ps-head">'
+        + '<div class="ps-badge">✦</div>'
+        + '<div class="ps-titles"><strong>描述你想要的风格</strong>'
+        + '<small>一句话描述，本地即时生成，强度可调</small></div>'
+      + '</div>'
+      + '<div class="ps-row">'
+        + '<input type="text" class="ps-input" placeholder="如：拍立得、日系清新一点…">'
+        + '<button class="ps-go">生成</button>'
+      + '</div>'
+      + '<div class="ps-chips">'
+        + ['拍立得','日系清新一点','太亮了，压一点','通透点，带点暖意','青橙电影感'].map(
+            (c,i)=>`<button class="ps-chip${i===0?' active':''}" onclick="pick(this)">${c}</button>`).join('')
+      + '</div>'
+      + '<button class="ps-auto">✦ 自动优化</button>'
+      + '</div>' },
+
+  { t:'一级校色', open:0, html: sliders([
+      {n:'色温',v:0.02},{n:'曝光',v:0},{n:'对比',v:0.08},{n:'高光',v:-0.1},
+      {n:'阴影',v:0.12},{n:'白色',v:0.05},{n:'黑色',v:-0.05}])
+    + note('一级校色决定画面的整体基调，建议先定曝光与白平衡，再进入风格化调整。') },
+
+  { t:'一级调色条', open:0, html:
+      sub('LIFT 阴影',1)+sliders([{n:'R',v:0},{n:'G',v:0},{n:'B',v:0.03}])
+    + sub('GAMMA 中间调',1)+sliders([{n:'R',v:0.01},{n:'G',v:0},{n:'B',v:-0.02}])
+    + sub('GAIN 亮度',1)+sliders([{n:'R',v:0.02},{n:'G',v:0.01},{n:'B',v:0}])
+    + sub('OFFSET 偏移',1)+sliders([{n:'R',v:0},{n:'G',v:0},{n:'B',v:0.01}])
+    + note('分别对阴影 / 中间调 / 高光做 RGB 偏移，可做出电影级的色彩倾向。') },
+
+  { t:'专业示波器', open:0, html:'<div style="height:96px;border-radius:9px;background:rgba(0,0,0,.28);border:.5px solid rgba(255,255,255,.12)"></div>' },
+  { t:'预设', open:0, act:'<button class="mini-btn">保存</button>', html: chips(['拍立得','日系清新','太亮了','通透','青橙电影感'],1) },
+  { t:'色调', open:0, pro:1, act:'<button class="mini-btn ghost">重置</button>', html: sliders([{n:'曝光',v:0},{n:'对比',v:0.1},{n:'饱和度',v:0.05}]) },
+  { t:'曲线', open:0, pro:1, html:'<div style="height:110px;border-radius:9px;background:rgba(0,0,0,.28);border:.5px solid rgba(255,255,255,.12)"></div>' },
+  { t:'HSL', open:0, pro:1, html: chips(['红','橙','黄','绿','青','蓝','紫','洋红'],0)+sliders([{n:'色相',v:0},{n:'饱和',v:0},{n:'明度',v:0}]) },
+  { t:'色彩分级', open:0, pro:1, html:'<div style="height:100px;border-radius:9px;background:rgba(0,0,0,.28);border:.5px solid rgba(255,255,255,.12)"></div>' },
+  { t:'Log 色轮', open:0, pro:1, html:'<div style="height:100px;border-radius:9px;background:rgba(0,0,0,.28);border:.5px solid rgba(255,255,255,.12)"></div>' },
+  { t:'取色限定', open:0, pro:1, html: sliders([{n:'范围',v:0.3,min:0,max:1},{n:'柔和',v:0.2,min:0,max:1}]) },
+  { t:'局部蒙版', open:0, pro:1, act:'<button class="mini-btn">新建</button>', html: chips(['线性','径向','画笔'],0) },
+  { t:'效果', open:0, pro:1, html: sliders([{n:'颗粒',v:0.1,min:0,max:1},{n:'暗角',v:0.2,min:0,max:1}]) },
+  { t:'色调映射', open:0, pro:1, html: chips(['无','ACES','胶片','AgX','Reinhard'],0) },
+
+  { t:'调色盘', open:0, act:'<div class="switch on" onclick="tog(this)"></div>', html:
+      '<div class="pad"></div>'
+    + sliders([{n:'柔光',v:0.3,min:0,max:1},{n:'滤镜强度',v:0.8,min:0,max:1}])
+    + '<div class="row" style="margin-top:8px"><button class="ghost">复位</button></div>'
+    + note('上下控制明暗，左右控制深浅；点击色盘任意位置即可改变画面的色彩倾向。') },
+
+  { t:'LUT', open:0, html:
+      sub('场景 LUT (19)')
+    + '<div class="sub-title" style="text-transform:none;letter-spacing:0">胶片模拟</div>'
+    + `<div class="lut-grid">${['Kodak 2383','Fuji 3510','CineStill 800T','经典负片'].map((n,i)=>
+        `<div class="lut-card"><div class="lut-sw" style="background:linear-gradient(135deg,hsl(${25+i*30} 60% 55%),hsl(${200+i*20} 45% 30%))"></div><div class="lut-name">${n}</div></div>`).join('')}</div>`
+    + '<div class="sub-title" style="text-transform:none;letter-spacing:0">电影感</div>'
+    + `<div class="lut-grid">${['青橙电影','暖调电影','冷调电影','暗调氛围'].map((n,i)=>
+        `<div class="lut-card"><div class="lut-sw" style="background:linear-gradient(135deg,hsl(${190+i*25} 55% 50%),hsl(${30+i*15} 50% 28%))"></div><div class="lut-name">${n}</div></div>`).join('')}</div>`
+    + '<div class="sub-title" style="text-transform:none;letter-spacing:0">黑白 / 人像 / 风光 / 创意</div>'
+    + `<div class="lut-grid">${['经典黑白','Ilford HP5','Portra 400','柔肤奶油','Velvia 浓郁','秋日暖阳','哑光糖色','赛博朋克'].map((n,i)=>
+        `<div class="lut-card"><div class="lut-sw" style="background:linear-gradient(135deg,hsl(${i*45} ${i%2?50:12}% ${i%2?52:38}%),hsl(${i*45+40} 35% 22%))"></div><div class="lut-name">${n}</div></div>`).join('')}</div>`
+    + sub('我的 LUT (0)')
+    + '<div class="stack"><button class="ghost">导入 .cube</button><button class="ghost">当前调色导出为 LUT</button><button class="ghost">临时打开 .cube（不保存到库）</button></div>'
+    + note('LUT 在调色链路末端生效；强度可在应用后微调。') },
+
+  { t:'追色', open:0, html:
+      '<div class="stack"><button class="ghost">选择参考图</button></div>'
+    + sliders([{n:'匹配度',v:0.7,min:0,max:1}])
+    + note('选一张你喜欢的图作为参考，本图会向它的色彩分布靠拢。') },
+
+  { t:'色彩扭曲', open:0, act:'<div class="switch" onclick="tog(this)"></div>', html:
+      sliders([{n:'色相偏移',v:0},{n:'饱和曲线',v:0}])
+    + sub('专用曲线',0)+'<div style="height:80px;border-radius:9px;background:rgba(0,0,0,.28);border:.5px solid rgba(255,255,255,.12)"></div>'
+    + note('针对特定色相区间做偏移，常用于把某一种颜色单独推向另一个方向。') },
+]},
+
+{ id:'effects', name:'效果', groups:[
+  { t:'渐变映射', open:1, act:'<div class="switch" onclick="tog(this)"></div>', html:
+      chips(['黑白','青橙','蓝金','胶片'],0)
+    + '<div class="segmented" style="margin-top:8px"><button class="active">暗部</button><button>中间</button><button>亮部</button></div>'
+    + sliders([{n:'强度',v:0.5,min:0,max:1}]) },
+  { t:'黑白', open:0, act:'<div class="switch" onclick="tog(this)"></div>', html: sliders([{n:'红色',v:0.2},{n:'黄色',v:0.3},{n:'绿色',v:0.2},{n:'青色',v:0.1}]) },
+  { t:'色彩平衡', open:0, act:'<div class="switch" onclick="tog(this)"></div>', html: sliders([{n:'阴影 R',v:0},{n:'中间 G',v:0},{n:'高光 B',v:0}]) },
+  { t:'动感模糊', open:0, act:'<div class="switch" onclick="tog(this)"></div>', html: sliders([{n:'角度',v:0,min:0,max:1},{n:'长度',v:0.2,min:0,max:1}]) },
+
+  { t:'细节', open:0, act:'<div class="switch on" onclick="tog(this)"></div>', html: sliders([
+      {n:'精细锐化',v:0.35,min:0,max:1},{n:'空域降噪',v:0.2,min:0,max:1},{n:'纹理突出',v:0.15,min:0,max:1}]) },
+  { t:'辉光', open:0, act:'<div class="switch" onclick="tog(this)"></div>', html: sliders([
+      {n:'Bloom 舞光',v:0.3,min:0,max:1},{n:'胶片红边',v:0.1,min:0,max:1},
+      {n:'色散',v:0.05,min:0,max:1},{n:'变形拉丝',v:0,min:0,max:1}]) },
+  { t:'AI 重照明', open:0, pro:1, act:'<div class="switch" onclick="tog(this)"></div>', html:
+      '<div class="stack"><button class="primary">分析深度并打光</button></div>'
+    + note('识别画面深度后重新布光，适合补救逆光或平光的照片。') },
+  { t:'AI 人脸精修', open:0, pro:1, act:'<div class="switch" onclick="tog(this)"></div>', html:
+      '<div class="stack"><button class="primary">分析脸</button></div>'
+    + sliders([{n:'磨皮',v:0.4,min:0,max:1},{n:'频率分离',v:0.3,min:0,max:1},{n:'质感保留',v:0.8,min:0,max:1}])
+    + note('基于 face-parsing 的像素级分区，眼 / 眉 / 唇各自独立调整。') },
+]},
+
+{ id:'correct', name:'修正', groups:[
+  { t:'几何', open:1, html:
+      chips(['自由','1:1','3:2','2:3','4:3','3:4','16:9','9:16','5:4','4:5','7:5','√2','黄金','A4','竖 2:3','横 3:2','方 1:1','自定义'],0)
+    + '<div class="stack" style="margin-top:8px"><button class="primary">进入裁剪拖拽</button><button class="ghost">复位选框</button></div>'
+    + sub('旋转')+'<div class="row"><button class="ghost">↺ 90°</button><button class="ghost">↻ 90°</button></div>'
+    + sliders([{n:'角度',v:0,min:-45,max:45}])
+    + sub('翻转')+'<div class="row"><button class="ghost">水平</button><button class="ghost">垂直</button><button class="ghost mini-btn">重置</button></div>' },
+
+  { t:'液化', open:0, html:
+      '<div class="segmented"><button class="active">推拉</button><button>膨胀</button><button>收缩</button></div>'
+    + sliders([{n:'笔刷大小',v:0.35,min:0,max:1},{n:'笔刷力度',v:0.5,min:0,max:1},{n:'整体强度',v:0.6,min:0,max:1}])
+    + '<div class="row" style="margin-top:8px"><span class="note" style="margin:0">共 3 笔</span><div class="spacer"></div><button class="ghost mini-btn">撤销一笔</button><button class="ghost mini-btn">清空</button></div>'
+    + note('在画布上按住拖动即可绘制一笔；支持推挤 / 膨胀 / 收缩三种工具。') },
+
+  { t:'镜头校正', open:0, act:'<div class="switch" onclick="tog(this)"></div>', html: sliders([
+      {n:'畸变',v:0},{n:'横向色差',v:0},{n:'去暗角',v:0.2,min:0,max:1}]) },
+  { t:'色调对比度', open:0, act:'<div class="switch" onclick="tog(this)"></div>', html: sliders([
+      {n:'暗部对比',v:0.1},{n:'中间对比',v:0.15},{n:'高光对比',v:0.05}]) },
+
+  { t:'RAW', open:0, html:
+      '<div class="stack"><button class="ghost">快速 PPG</button><button class="ghost">高质量 AHD</button><button class="primary">载入全分辨率原片</button></div>'
+    + '<div class="row" style="margin-top:8px"><span class="note" style="margin:0">打开 RAW 时自动载入原片</span><div class="spacer"></div><div class="switch" onclick="tog(this)"></div></div>'
+    + sub('拍摄信息')
+    + '<div class="stack">' + ['相机 ILCE-7M4','镜头 FE 35mm F1.8','尺寸 4608 × 3072','ISO 200','光圈 f/2.8','快门 1/250s','焦距 35mm','拍摄时间 2026-09-21 17:04'].map(
+        r=>`<div class="row" style="justify-content:space-between"><span class="note" style="margin:0">${r.split(' ')[0]}</span><span style="font-size:11.5px;color:var(--txt-1)">${r.split(' ').slice(1).join(' ')}</span></div>`).join('') + '</div>'
+    + note('内嵌预览用于快速浏览；需要精细调整时请载入全分辨率原片。') },
+]},
+
+{ id:'compose', name:'合成', groups:[
+  { t:'叠加', open:1, act:'<div class="switch" onclick="tog(this)"></div>', html:
+      '<div class="stack"><button class="ghost">添加图层</button></div>'
+    + sliders([{n:'不透明度',v:0.8,min:0,max:1}])
+    + chips(['正常','正片叠底','滤色','叠加','柔光','强光','差值'],0)
+    + note('多重叠加可把纹理、光效等素材混合到当前画面上。') },
+  { t:'水印', open:0, act:'<div class="switch" onclick="tog(this)"></div>', html:
+      '<div class="stack"><button class="primary">打开水印工作室</button></div>'
+    + chips(['文字','图片','边框'],0)
+    + sliders([{n:'缩放',v:0.5,min:0,max:1}])
+    + note('水印在导出时合成，不破坏原图。') },
+]},
+
+{ id:'output', name:'输出', groups:[
+  { t:'色彩与输出', open:1, html:
+      sub('色调映射')+chips(['无','ACES','胶片','AgX','Reinhard'],0)
+    + sliders([{n:'场景曝光',v:0}])
+    + sub('输出色域')+chips(['sRGB','Display P3','Adobe RGB','Rec.2020'],0)
+    + sub('HDR 模式')+chips(['SDR','PQ','HLG'],0)
+    + sub('输出抖动')+chips(['关','开'],0) },
+
+  { t:'导出', open:0, html:
+      sub('格式')+chips(['JPG','PNG','PNG 16','WebP'],0)
+    + sliders([{n:'质量',v:0.92,min:0,max:1}])
+    + sub('输出尺寸')+chips(['100%','75%','50%'],0)
+    + '<div class="row" style="margin-top:6px"><button class="ghost mini-btn">长边 1080px</button><button class="ghost mini-btn">长边 2000px</button></div>'
+    + sub('AI 超分辨率')+chips(['原尺寸','2x','4x'],0) },
+
+  { t:'元数据', open:0, html:
+      '<div class="row"><span class="note" style="margin:0">保留 EXIF 拍摄参数</span><div class="spacer"></div><div class="switch on" onclick="tog(this)"></div></div>'
+    + '<div class="row" style="margin-top:8px"><span class="note" style="margin:0">清除 GPS 定位</span><div class="spacer"></div><div class="switch" onclick="tog(this)"></div></div>'
+    + '<div class="stack" style="margin-top:10px"><button class="primary">导出图片 (Ctrl+E)</button><button class="ghost">复制到剪贴板</button></div>' },
+
+  { t:'AI 增强', open:0, pro:1, html:
+      '<div class="stack"><button class="primary">AI 超分辨率</button><button class="ghost">AI 降噪</button><button class="ghost">AI 扩图</button></div>'
+    + note('AI 档专属能力，处理时间取决于图片尺寸与本机算力。') },
+
+  { t:'批量', open:0, html:
+      '<div class="stack"><button class="primary">添加文件</button><button class="ghost">清空列表</button></div>'
+    + '<div style="margin-top:8px;padding:8px;border-radius:9px;background:rgba(0,0,0,.22);border:.5px solid rgba(255,255,255,.1);font-size:11.5px;color:var(--txt-2)">共 0 个文件</div>'
+    + sub('输出目录')+'<div class="row"><button class="ghost" style="flex:1">选择目录…</button></div>' },
+
+  { t:'图库', open:0, html:
+      '<div class="stack"><button class="ghost">打开本地照片库</button><button class="ghost">静帧对比</button></div>'
+    + note('图库用于快速挑选与对比候选照片。') },
+
+  { t:'插件', open:0, html:
+      sub('数据目录')+'<div class="row"><button class="ghost" style="flex:1">打开数据目录</button></div>'
+    + sub('空间占用')+'<div class="row" style="justify-content:space-between"><span class="note" style="margin:0">已用</span><span style="font-size:11.5px;color:var(--txt-1)">1.8 GB</span></div>' },
+]},
+];
+
+/* ============ 渲染 ============ */
+let cur = 'color';
+function renderTabs(){
+  document.getElementById('tabs').innerHTML = CATS.map(c=>
+    `<button class="${c.id===cur?'active':''}" onclick="cur='${c.id}';render()">
+      <svg class="tab-ico" viewBox="0 0 24 24">${ICO[c.id]}</svg>${c.name}</button>`).join('');
+}
+function render(){
+  renderTabs();
+  const c = CATS.find(x=>x.id===cur);
+  document.getElementById('body').innerHTML = c.groups.map((g,i)=>
+    `<div class="collapse-section ${g.open?'open':''}">
+      <button class="collapse-head" onclick="this.parentElement.classList.toggle('open')">
+        <svg class="chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M6 9l6 6 6-6"/></svg>
+        <span class="collapse-title">${g.t}</span>
+        ${g.pro?'<span class="pro">PRO</span>':''}
+        ${g.act?`<span class="collapse-actions" onclick="event.stopPropagation()">${g.act}</span>`:''}
+      </button>
+      <div class="collapse-body">${g.html}</div>
+    </div>`).join('');
+}
+function tog(el){ el.classList.toggle('on'); }
+function pick(el){ el.parentElement.querySelectorAll('.chip').forEach(c=>c.classList.remove('active')); el.classList.add('active'); }
+function editVal(btn){
+  const v = btn.textContent.trim();
+  const i = document.createElement('input');
+  i.className='val val-edit'; i.type='number'; i.step='0.01'; i.value=v;
+  i.onblur=()=>{ btn.textContent=(Number(i.value)>0?'+':'')+Number(i.value).toFixed(2)
+    +'<svg class="pen" viewBox="0 0 12 12"><path d="M8.6 1.2l2.2 2.2-6 6-2.9.7.7-2.9z"/></svg>';
+    btn.style.display=''; i.remove(); };
+  i.onkeydown=e=>{ if(e.key==='Enter') i.blur(); if(e.key==='Escape'){ i.value=v; i.blur(); } };
+  btn.style.display='none'; btn.parentElement.appendChild(i); i.focus(); i.select();
+}
+render();
+</script>
+</body>
+</html>

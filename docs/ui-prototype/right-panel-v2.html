@@ -1,0 +1,306 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>LumEdit 侧栏重构原型 v2 · 23 面板完整映射</title>
+<style>
+:root{
+  --bg-canvas:#0b0c0f;
+  --txt-0:#f4f5f9; --txt-1:#b4bac7; --txt-2:#7a8090;
+  --accent:#0a84ff; --accent-soft:rgba(10,132,255,.18);
+  --radius:9px; --radius-sm:6px;
+  --ease:cubic-bezier(.22,.8,.32,1); --slider-h:4px;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+body{height:100vh;overflow:hidden;background:var(--bg-canvas);color:var(--txt-0);
+  font-family:-apple-system,BlinkMacSystemFont,'SF Pro Text','Segoe UI','Microsoft YaHei',system-ui,sans-serif;
+  font-size:13px;user-select:none;-webkit-font-smoothing:antialiased}
+.wrap{height:100%;padding:4px}
+.inner{position:relative;height:100%;border-radius:12px;display:flex;flex-direction:column;overflow:hidden;
+  background:
+    radial-gradient(1100px 760px at 10% -10%,rgba(64,104,255,.30),transparent 60%),
+    radial-gradient(980px 720px at 92% 12%,rgba(40,170,255,.22),transparent 60%),
+    radial-gradient(900px 720px at 72% 110%,rgba(170,86,255,.24),transparent 62%),
+    radial-gradient(720px 600px at 26% 66%,rgba(34,202,224,.10),transparent 60%),
+    linear-gradient(160deg,#151823 0%,#0d0f17 52%,#12101a 100%);
+  box-shadow:0 8px 32px rgba(0,0,0,.5)}
+.titlebar{height:38px;display:flex;align-items:center;padding:0 12px;gap:8px;flex-shrink:0;
+  background:rgba(255,255,255,.03);border-bottom:.5px solid rgba(255,255,255,.07)}
+.dot{width:11px;height:11px;border-radius:50%}
+.main{flex:1;min-height:0;display:flex}
+.stage{flex:1;min-width:0;display:flex;align-items:center;justify-content:center;position:relative}
+.stage-inner{width:min(60%,540px);aspect-ratio:3/2;border-radius:10px;
+  background:radial-gradient(ellipse 60% 35% at 50% 15%,rgba(255,255,255,.08),transparent 60%),
+    radial-gradient(ellipse 70% 50% at 50% 50%,rgba(100,150,255,.05),transparent 65%),
+    linear-gradient(180deg,#1a1d2e 0%,#121520 50%,#161928 100%);
+  border:.5px solid rgba(255,255,255,.12);display:flex;align-items:center;justify-content:center;
+  color:var(--txt-2);font-size:12px;letter-spacing:1px;box-shadow:0 10px 40px rgba(0,0,0,.4)}
+
+.panel{flex:none;width:308px;display:flex;flex-direction:column;
+  background:rgba(255,255,255,.045);
+  backdrop-filter:blur(28px) saturate(180%);-webkit-backdrop-filter:blur(28px) saturate(180%);
+  border-left:.5px solid rgba(255,255,255,.13);box-shadow:inset 0 1px 0 rgba(255,255,255,.08)}
+
+.cats{display:grid;grid-template-columns:repeat(5,1fr);gap:3px;
+  background:rgba(255,255,255,.03);border:.5px solid rgba(255,255,255,.09);
+  border-radius:11px;margin:8px;padding:3px}
+.cat{display:flex;flex-direction:column;align-items:center;gap:3px;padding:7px 2px 6px;
+  border-radius:8px;border:none;background:transparent;color:rgba(255,255,255,.5);cursor:pointer;
+  transition:background .2s var(--ease),color .2s var(--ease),box-shadow .2s var(--ease)}
+.cat svg{width:16px;height:16px;display:block}
+.cat span{font-size:11px;font-weight:500;letter-spacing:.3px}
+.cat:hover{background:rgba(255,255,255,.07);color:rgba(255,255,255,.78)}
+.cat.on{color:#fff;font-weight:600;
+  background:linear-gradient(180deg,rgba(255,255,255,.20) 0%,rgba(255,255,255,.10) 50%,rgba(255,255,255,.05) 100%);
+  border:.5px solid rgba(255,255,255,.22);
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.28),inset 0 -1px 0 rgba(0,0,0,.12),
+             0 2px 10px rgba(0,0,0,.25),0 0 0 .5px rgba(255,255,255,.10);
+  backdrop-filter:blur(14px) saturate(150%);-webkit-backdrop-filter:blur(14px) saturate(150%);
+  text-shadow:0 1px 2px rgba(0,0,0,.3)}
+
+.body{flex:1;overflow-y:auto;padding-bottom:6px}
+.body::-webkit-scrollbar{width:8px}
+.body::-webkit-scrollbar-thumb{background:rgba(255,255,255,.15);border-radius:4px}
+.body::-webkit-scrollbar-thumb:hover{background:rgba(255,255,255,.26)}
+
+.grp{margin:8px 10px;border-radius:12px;border:.5px solid rgba(255,255,255,.12);
+  background:rgba(255,255,255,.05);
+  backdrop-filter:blur(22px) saturate(175%);-webkit-backdrop-filter:blur(22px) saturate(175%);
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.12),0 4px 16px rgba(0,0,0,.22);overflow:hidden}
+.grp.nested{margin:7px 0;background:rgba(255,255,255,.035);box-shadow:inset 0 1px 0 rgba(255,255,255,.07)}
+.grp-head{width:100%;display:flex;align-items:center;gap:7px;padding:11px 13px;
+  background:transparent;border:none;text-align:left;cursor:pointer;color:inherit}
+.grp-head:hover{background:rgba(255,255,255,.055)}
+.chev{width:11px;height:11px;color:var(--txt-2);transition:transform .18s var(--ease);flex:none}
+.grp:not(.open) .chev{transform:rotate(-90deg)}
+.grp-title{flex:1;font-size:11px;font-weight:600;letter-spacing:1px;color:var(--txt-2)}
+.grp-sub{font-size:10px;color:var(--txt-2);background:rgba(255,255,255,.07);
+  border-radius:9px;padding:1px 7px;letter-spacing:0;flex:none}
+.grp-act{display:inline-flex;align-items:center;gap:6px;flex:none}
+.grp-body{padding:2px 13px 13px}
+
+.row{display:grid;grid-template-columns:52px 1fr 40px;align-items:center;gap:9px;margin:8px 0}
+.row label{color:var(--txt-1);font-size:12.5px}
+.row .v{text-align:right;color:var(--txt-2);font-size:11.5px;font-variant-numeric:tabular-nums}
+input[type=range]{-webkit-appearance:none;appearance:none;width:100%;height:20px;background:transparent;cursor:pointer;margin:-2px 0}
+input[type=range]::-webkit-slider-runnable-track{height:var(--slider-h);border-radius:2px;
+  background:rgba(255,255,255,.12);box-shadow:inset 0 1px 2px rgba(0,0,0,.35)}
+input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:14px;height:14px;margin-top:-5px;border-radius:50%;
+  background:radial-gradient(circle at 35% 30%,#fff,#d6dbe6);box-shadow:0 1px 4px rgba(0,0,0,.5);
+  transition:box-shadow .15s var(--ease),transform .1s var(--ease)}
+input[type=range]:active::-webkit-slider-thumb{transform:scale(1.12);box-shadow:0 1px 4px rgba(0,0,0,.5),0 0 0 6px var(--accent-soft)}
+.sw{position:relative;width:38px;height:23px;border-radius:12px;background:rgba(255,255,255,.15);
+  box-shadow:inset 0 1px 3px rgba(0,0,0,.45);transition:background .18s var(--ease);cursor:pointer;flex:none}
+.sw::after{content:'';position:absolute;top:2px;left:2px;width:19px;height:19px;border-radius:50%;
+  background:radial-gradient(circle at 35% 30%,#fff,#e3e7f0);box-shadow:0 2px 5px rgba(0,0,0,.45);
+  transition:transform .18s var(--ease)}
+.sw.on{background:linear-gradient(180deg,#3ddc64,#20b648);box-shadow:inset 0 1px 0 rgba(255,255,255,.3),0 2px 8px rgba(40,200,90,.3)}
+.sw.on::after{transform:translateX(15px)}
+.chips{display:flex;flex-wrap:wrap;gap:5px;margin:8px 0}
+.chip{padding:4px 10px;border-radius:14px;background:rgba(255,255,255,.06);
+  border:.5px solid rgba(255,255,255,.13);color:var(--txt-1);font-size:11.5px;cursor:pointer;
+  backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);transition:all .14s var(--ease)}
+.chip:hover{color:var(--txt-0);border-color:rgba(255,255,255,.16);background:rgba(255,255,255,.10)}
+.chip.on{background:linear-gradient(180deg,rgba(47,155,255,.5),rgba(10,120,240,.4));
+  border-color:rgba(120,190,255,.6);color:#fff}
+.btn{width:100%;padding:8px;border-radius:var(--radius-sm);font-size:12.5px;font-weight:500;
+  background:rgba(255,255,255,.07);border:.5px solid rgba(255,255,255,.13);color:var(--txt-0);cursor:pointer;
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.13),0 2px 8px rgba(0,0,0,.2);transition:background .14s var(--ease)}
+.btn:hover{background:rgba(255,255,255,.13)}
+.btn.pri{background:linear-gradient(180deg,#2f9bff,#0a78f0);border-color:rgba(255,255,255,.28);color:#fff;
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.35),0 4px 14px rgba(10,120,255,.45)}
+.hint{font-size:11.5px;color:var(--txt-2);line-height:1.6;margin:6px 0}
+.mini{font-size:11px;color:var(--txt-2);background:transparent;border:.5px solid rgba(255,255,255,.14);
+  border-radius:7px;padding:2px 7px;cursor:pointer}
+.mini:hover{background:rgba(255,255,255,.07);color:var(--txt-1)}
+.pro{font-size:9.5px;color:#ffd60a;background:rgba(255,214,10,.13);border:.5px solid rgba(255,214,10,.3);
+  border-radius:6px;padding:1px 5px;letter-spacing:.3px}
+.tag{font-size:9.5px;color:#7a8090;background:rgba(255,255,255,.05);border-radius:5px;padding:1px 5px;
+  font-weight:400;letter-spacing:0;opacity:.85}
+
+.social{flex:none;display:flex;align-items:center;justify-content:space-between;gap:8px;padding:9px 12px;
+  border-top:.5px solid rgba(255,255,255,.1);background:rgba(255,255,255,.03);
+  backdrop-filter:blur(20px) saturate(170%);-webkit-backdrop-filter:blur(20px) saturate(170%)}
+.social b{font-size:11.5px;font-weight:600;letter-spacing:.4px;color:var(--txt-2)}
+.slinks{display:flex;gap:4px}
+.sbtn{width:30px;height:30px;display:inline-flex;align-items:center;justify-content:center;
+  border:1px solid transparent;border-radius:9px;background:transparent;color:var(--txt-2);cursor:pointer}
+.sbtn:hover{color:var(--accent);background:rgba(120,120,130,.14);border-color:rgba(255,255,255,.09)}
+.sbtn svg{width:16px;height:16px;display:block}
+
+.note{position:absolute;left:14px;bottom:14px;font-size:11.5px;color:var(--txt-2);line-height:1.75;
+  background:rgba(0,0,0,.4);border:.5px solid rgba(255,255,255,.1);border-radius:9px;padding:10px 13px;
+  backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);max-width:340px}
+.note b{color:var(--txt-1)}
+.note code{color:#7fd1ff;font-size:11px}
+</style>
+</head>
+<body>
+<div class="wrap"><div class="inner">
+
+  <div class="titlebar">
+    <span class="dot" style="background:#ff5f57"></span>
+    <span class="dot" style="background:#febc2e"></span>
+    <span class="dot" style="background:#28c840"></span>
+    <span style="margin-left:8px;font-size:12px;color:var(--txt-2)">LumEdit — 侧栏重构原型 v2 · 23 面板完整映射</span>
+  </div>
+
+  <div class="main">
+    <div class="stage">
+      <div class="stage-inner">画布区（示意）</div>
+      <div class="note">
+        <b>原型说明</b><br>
+        纯 UI 空壳，不接任何逻辑。23 个面板全部有归宿，无一删减。<br>
+        <b>重点看这两处：</b><br>
+        · <b>合成</b> 大类：叠加 / 水印的开关移到了折叠头右侧 —— <b>收起状态下也能直接开关</b><br>
+        · <b>调色 › 调整</b>：内部 11 个子折叠组（真实结构）
+      </div>
+    </div>
+
+    <aside class="panel">
+      <div class="cats" id="cats"></div>
+      <div class="body" id="body"></div>
+      <div class="social">
+        <b>shiraijikuu</b>
+        <div class="slinks">
+          <button class="sbtn" title="抖音"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M19.59 6.69a4.83 4.83 0 0 1-3.77-4.25V2h-3.45v13.67a2.89 2.89 0 0 1-5.2 1.74 2.89 2.89 0 0 1 2.31-4.64c.29 0 .58.05.85.13V9.4a6.33 6.33 0 1 0 5.77 6.3V8.84a8.16 8.16 0 0 0 4.77 1.52V6.91l-1.28-.22z"/></svg></button>
+          <button class="sbtn" title="B站"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M17.813 4.653h.854c1.51.054 2.769.578 3.773 1.573 1.004.995 1.524 2.249 1.56 3.76v7.36c-.036 1.51-.556 2.769-1.56 3.773s-2.262 1.524-3.773 1.56H5.333c-1.51-.036-2.769-.556-3.773-1.56S.036 18.858 0 17.347v-7.36c.036-1.511.556-2.765 1.56-3.76 1.004-.995 2.262-1.519 3.773-1.574h.774l-1.174-1.12a1.234 1.234 0 0 1-.373-.906c0-.356.124-.658.373-.907l.027-.027c.267-.249.573-.373.92-.373.347 0 .653.124.92.373L9.653 4.44c.071.071.134.142.187.213h4.267a.836.836 0 0 1 .16-.213l2.853-2.747c.267-.249.573-.373.92-.373.347 0 .662.151.929.4.267.249.391.551.391.907 0 .355-.124.657-.373.906zM5.333 7.24c-.746.018-1.373.276-1.88.773-.506.498-.769 1.13-.786 1.894v7.52c.017.764.28 1.395.786 1.893.507.498 1.134.756 1.88.773h13.334c.746-.017 1.373-.275 1.88-.773.506-.498.769-1.129.786-1.893v-7.52c-.017-.765-.28-1.396-.786-1.894-.507-.497-1.134-.755-1.88-.773zM8 11.107c.373 0 .684.124.933.373.25.249.383.569.4.96v1.173c-.017.391-.15.711-.4.96-.249.25-.56.374-.933.374s-.684-.125-.933-.374c-.25-.249-.383-.569-.4-.96V12.44c0-.373.129-.689.386-.947.258-.257.574-.386.947-.386zm8 0c.373 0 .684.124.933.373.25.249.383.569.4.96v1.173c-.017.391-.15.711-.4.96-.249.25-.56.374-.933.374s-.684-.125-.933-.374c-.25-.249-.383-.569-.4-.96V12.44c.017-.391.15-.711.4-.96.249-.249.56-.373.933-.373z"/></svg></button>
+          <button class="sbtn" title="GitHub"><svg viewBox="0 0 16 16" fill="currentColor"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27s1.36.09 2 .27c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8z"/></svg></button>
+        </div>
+      </div>
+    </aside>
+  </div>
+
+</div></div>
+
+<script>
+const ICON={
+  color:'<path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10c.9 0 1.6-.7 1.6-1.6 0-.4-.2-.8-.4-1.1-.3-.3-.4-.7-.4-1.1 0-.9.7-1.6 1.6-1.6H17c2.8 0 5-2.2 5-5C22 6.5 17.5 2 12 2z"/>',
+  effects:'<path d="M12 2l2.4 5.5L20 9.3l-4.3 3.9 1.2 5.8L12 16.2 7.1 19l1.2-5.8L4 9.3l5.6-1.8z"/>',
+  correct:'<path d="M3 17.5V14a3 3 0 0 1 3-3h12M3 17.5A2.5 2.5 0 0 0 5.5 20h9a2.5 2.5 0 0 0 0-5M21 6.5V10a3 3 0 0 1-3 3M21 6.5A2.5 2.5 0 0 0 18.5 4h-9a2.5 2.5 0 0 0 0 5"/>',
+  compose:'<path d="M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z"/>',
+  output:'<path d="M12 16V4M8 8l4-4 4 4M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3"/>'
+};
+const R=(l,v)=>`<div class="row"><label>${l}</label><input type="range" value="${v}"><span class="v">${v>50?'+'+(v-50)/50*0.5:(v-50)/50*0.5}</span></div>`;
+const CH=(...a)=>`<div class="chips">${a.map((x,i)=>`<span class="chip${i===0?' on':''}">${x}</span>`).join('')}</div>`;
+
+// 调整面板内部的 11 个真实折叠组（i18n key 对应）
+const ADJUST=[
+  ['专业示波器','scope.title','',`<div class="hint">RGB 波形 / 矢量示波器（示意）</div>`],
+  ['预设','preset.title','',CH('默认','胶片','日系','暗调')],
+  ['色调','adjust.tone','重置',R('曝光',54)+R('对比',58)+R('高光',42)+R('阴影',62)],
+  ['曲线','adjust.curve','',`<div class="hint">点曲线编辑器（示意）</div>`],
+  ['HSL','adjust.hsl','PRO',CH('红','橙','黄','绿','青','蓝','紫','洋红')],
+  ['色彩分级','adjust.grade','PRO',`<div class="hint">阴影 / 中间调 / 高光 三色轮</div>`],
+  ['Log 色轮','adjust.logWheels','PRO',`<div class="hint">Log 色轮（示意）</div>`],
+  ['取色限定','qualifier.title','PRO',`<div class="hint">颜色限定器（示意）</div>`],
+  ['局部蒙版','gradation.title','PRO',CH('线性','径向','亮度','颜色','画笔')],
+  ['效果','adjust.effects','PRO',R('颗粒',20)+R('暗角',30)],
+  ['色调映射','tonemap.title','PRO',R('强度',45)]
+];
+
+const CATS=[
+  {id:'color',name:'调色',icon:'color',groups:[
+    {t:'一级校色',tag:'PrimaryPanel',open:true,html:R('色温',52)+R('曝光',50)+R('对比',58)+R('高光',40)+R('阴影',62)+R('白色',55)+R('黑色',45)},
+    {t:'调整',tag:'AdjustPanel · 11 组',open:true,nested:ADJUST},
+    {t:'风格提示',tag:'PromptStylePanel',html:`<div class="chips"><span class="chip on">电影感</span><span class="chip">日系</span><span class="chip">暗调</span><span class="chip">胶片</span></div><div class="hint">输入自然语言描述，自动生成一组调色参数。</div>`},
+    {t:'调色盘',tag:'ColorPadPanel',html:`<div class="hint">色彩平衡盘（示意）</div>`+R('强度',30)},
+    {t:'LUT',tag:'LutPanel',sub:'场景 LUT (19)',html:CH('Kodak 2383','Fuji 3510','CineStill 800T')+R('强度',70)+`<div class="hint">面板内保留 3 个自有小节标题</div>`},
+    {t:'追色',tag:'ColorMatchPanel',html:`<div class="btn">选择参考图</div>`+R('匹配度',60)+`<div class="hint" style="color:#7fd1ff">已删除面板内的重复标题「参考图追色」</div>`},
+    {t:'色彩扭曲',tag:'ColorWarpPanel',html:R('色相',50)+R('范围',35)}
+  ]},
+  {id:'effects',name:'效果',icon:'effects',groups:[
+    {t:'滤镜',tag:'FilterFxPanel',open:true,html:CH('原图','黑白','复古','青橙','赛博')},
+    {t:'细节与辉光',tag:'DetailGlowPanel',html:R('锐化',45)+R('降噪',30)+R('辉光',20)},
+    {t:'AI 重照明',tag:'RelightPanel · AI档',html:`<div class="btn">分析光源</div><div class="hint">AI 档专属</div>`},
+    {t:'AI 人脸精修',tag:'FaceRefinePanel · AI档',html:`<div class="hint">人脸占比 12.4% · 五官 8.2%</div>`+R('磨皮',40)+R('频率分离',25)+R('质感保留',80)+R('亮眼',30)+R('唇色',20)}
+  ]},
+  {id:'correct',name:'修正',icon:'correct',groups:[
+    {t:'几何',tag:'GeometryPanel',open:true,html:R('旋转',50)+R('水平',48)+CH('原始','1:1','3:2','16:9')},
+    {t:'液化',tag:'LiquifyPanel',html:CH('推挤','膨胀','收缩')+R('半径',40)+R('力度',60)+`<div class="btn">清空全部笔画</div>`},
+    {t:'镜头',tag:'LensPanel',html:R('暗角',30)+R('畸变',50)},
+    {t:'RAW',tag:'RawPanel',html:R('曝光',52)+R('高光重建',20)}
+  ]},
+  {id:'compose',name:'合成',icon:'compose',groups:[
+    {t:'叠加',tag:'BlendPanel',sw:true,open:true,html:`<div class="btn">＋ 添加图层</div><div class="hint" style="margin-top:8px">当前 0/8 个叠加图层</div>`+R('不透明',80)},
+    {t:'水印',tag:'WatermarkPanel',sw:true,html:`<button class="btn" style="margin-bottom:8px">◳ 打开水印工作室</button>`+CH('文字','图片')+R('缩放',35)}
+  ]},
+  {id:'output',name:'输出',icon:'output',groups:[
+    {t:'色彩与输出',tag:'OutputPanel',open:true,html:CH('sRGB','Display P3','Adobe RGB')+R('色调映射',45)},
+    {t:'导出',tag:'ExportPanel',open:true,html:CH('JPG','PNG','WEBP','TIFF')+R('质量',90)+R('长边',0)+`<div class="btn pri" style="margin-top:10px">导出当前照片</div>`},
+    {t:'批量',tag:'BatchPanel',html:`<div class="btn">选择文件夹</div><div class="hint">把当前参数套用到整批照片</div>`},
+    {t:'AI 增强',tag:'AiPanel · AI档',html:`<div class="hint">✦ 一键优化（多风格模板，纯本地算法）</div>`+CH('通用','人像','风景','夜景')},
+    {t:'图库',tag:'LibraryPanel',html:`<div class="hint">本地照片库 + 静帧对比</div>`},
+    {t:'插件',tag:'PluginPanel',html:`<div class="hint">数据目录：C:\\Users\\…\\LumEdit</div><div class="btn" style="margin-top:6px">更改目录</div>`}
+  ]}
+];
+
+const catsEl=document.getElementById('cats'),bodyEl=document.getElementById('body');
+const openState={};let cur='color';
+const svg=i=>`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">${ICON[i]}</svg>`;
+
+function grpHTML(g,key,idx,nested){
+  const open=openState[key]!==undefined?openState[key]:!!g.open;
+  const badge=g.sub?`<span class="grp-sub">${g.sub}</span>`:(g.badge?`<span class="grp-badge">${g.badge}</span>`:'');
+  const act=[];
+  if(g.act) act.push(`<button class="mini">${g.act}</button>`);
+  if(g.pro) act.push(`<span class="pro">${g.pro}</span>`);
+  if(g.sw) act.push(`<span class="sw${g.defOn?' on':''}" data-sw></span>`);
+  return `<div class="grp${nested?' nested':''} ${open?'open':''}" data-key="${key}">
+    <button class="grp-head">
+      <svg class="chev" viewBox="0 0 12 12"><path d="M4 2.5 L8 6 L4 9.5" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      <span class="grp-title">${g.t}${g.tag?` <span class="tag">${g.tag}</span>`:''}</span>
+      ${badge}
+      ${act.length?`<span class="grp-act">${act.join('')}</span>`:''}
+    </button>
+    <div class="grp-body" ${open?'':'style="display:none"'}>${g.html||''}</div>
+  </div>`;
+}
+
+function renderCats(){
+  catsEl.innerHTML=CATS.map(c=>`<button class="cat ${c.id===cur?'on':''}" data-id="${c.id}">${svg(c.icon)}<span>${c.name}</span></button>`).join('');
+  catsEl.querySelectorAll('.cat').forEach(b=>b.onclick=()=>{cur=b.dataset.id;renderCats();renderBody();});
+}
+
+function renderBody(){
+  const cat=CATS.find(c=>c.id===cur);
+  let html='';
+  cat.groups.forEach((g,i)=>{
+    const key=cur+':'+i;
+    html+=grpHTML(g,key,i,false);
+    if(g.nested){
+      // 折叠套折叠：调整面板内部的 11 个子组
+      const inner=g.nested.map((s,j)=>grpHTML(
+        {t:s[0],tag:s[1],act:s[2]||'',pro:s[2]==='PRO'?'':'',html:s[3]},
+        key+':'+j,j,true
+      )).join('');
+      html=html.replace(/<\/div>$/,inner+'</div>');
+      // 子组要插进父组的 grp-body 里
+      html=html.replace(/(<div class="grp-body"[^>]*>)(<\/div>)$/,`$1${inner}$2`);
+    }
+  });
+  bodyEl.innerHTML=html;
+
+  bodyEl.querySelectorAll('.grp').forEach(grp=>{
+    const head=grp.querySelector('.grp-head'),body=grp.querySelector('.grp-body');
+    head.onclick=e=>{
+      if(e.target.closest('[data-sw]'))return;
+      const open=grp.classList.toggle('open');
+      if(body){body.style.display=open?'':'none';}
+      openState[grp.dataset.key]=open;
+    };
+  });
+  bodyEl.querySelectorAll('[data-sw]').forEach(s=>{
+    s.onclick=e=>{e.stopPropagation();s.classList.toggle('on');};
+  });
+  bodyEl.querySelectorAll('.chip').forEach(c=>c.onclick=()=>{
+    c.parentElement.querySelectorAll('.chip').forEach(x=>x.classList.remove('on'));
+    c.classList.add('on');
+  });
+}
+
+renderCats();renderBody();
+</script>
+</body>
+</html>

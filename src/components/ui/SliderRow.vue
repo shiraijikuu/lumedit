@@ -1,6 +1,6 @@
 <template>
   <div class="slider-row">
-    <label>{{ label }}</label>
+    <label :title="hint">{{ label }}</label>
     <input
       class="range"
       type="range"
@@ -43,6 +43,8 @@ const props = defineProps<{
   max: number;
   step: number;
   decimals?: number;
+  /** 悬停提示。用于说明那些「用户看不见但实际在变」的量（例如随分辨率归一化的半径） */
+  hint?: string;
 }>();
 
 const emit = defineEmits<{

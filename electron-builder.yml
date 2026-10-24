@@ -9,18 +9,59 @@ files:
   - dist-electron/**/*
   - "!dist-electron/main.es.mjs"
   - package.json
+# 原生 AI 推理依赖含 .node/.dll，必须解出 asar（asar 内无法加载原生模块）
+asarUnpack:
+  - "**/node_modules/onnxruntime-node/**"
+  - "**/node_modules/sharp/**"
+  - "**/node_modules/@img/**"
+# 内置 AI 模型（EfficientSAM 智能蒙版 + BiRefNet 抠图 + SCUNet 降噪 + Real-ESRGAN 超分
+# + MI-GAN 移除 + QuickSRNet 锐化），随包分发、无需下载、不占用户数据目录
+extraResources:
+  - from: build/ai-models
+    to: ai-models
+    filter:
+      - "**/*"
+  - from: build/libraw
+    to: libraw
+    filter:
+      - "**/*"
+  # MCP 服务（外部智能体接管本软件用）。只随包不生效：桥接默认关闭，
+  # 需用户在设置里显式开启才监听本机回环端口。
+  - from: mcp
+    to: lumedit-mcp
+    filter:
+      - "**/*.mjs"
+  # 再分发的法定条件：Apache-2.0 §4 与 MIT 都要求随附许可原文与归属声明。
+  # 此前两档都没带这些文件 —— 模型在包里、许可不在，等于不满足许可条款。
+  # check-asar.mjs 会断言二者都在包内（fail-closed），改这里会立刻构建失败。
+  - from: licenses
+    to: licenses
+    filter:
+      - "**/*"
+  - from: THIRD_PARTY_NOTICES.md
+    to: THIRD_PARTY_NOTICES.md
 # 只保留中英两套 Chromium 语言包（其余约 38MB 裁掉）；应用自身界面语言由内置 i18n 提供
 electronLanguages:
   - zh-CN
   - en-US
 win:
+  # 内置模型让安装包 2.17GB，超过 electron-builder 自带 32 位 makensis 的 2GB mmap 上限，
+  # 直接报 "failed creating mmap of ...nsis.7z" / "error mmapping datablock"。
+  # 解法：换用 NSISBI 编译器（见 scripts/setup-nsisbi.mjs），它专为大安装包设计。
+  #
+  # 不再出 portable：electron-builder 的 NSIS portable 模板每次启动都会
+  #   RMDir /r $TEMP\<name>  →  File /r 全量解压  →  ExecWait  →  RMDir /r
+  # （见 app-builder-lib/templates/nsis/portable.nsi），2.1GB 体量下每次双击都要往 %TEMP%
+  # 写满 2.1GB 再删掉，启动必然很慢，且改 unpackDirName 也绕不开。安装版装一次即可。
   target:
     - target: nsis
       arch: [x64]
-    - target: portable
-      arch: [x64]
   icon: build/icon.ico
 nsis:
+  # NSISBI（3.10.3，突破 2GB 限制的大安装包分支）的语言文件与 electron-builder
+  # 期望的 3.0.4.1 有小差异，会报「Korean 缺 MULTIUSER_TEXT_INSTALLMODE_TITLE」这类
+  # 回退警告；默认 warningsAsErrors=true 会把它当致命错误。回退到英文文案不影响功能。
+  warningsAsErrors: false
   oneClick: false
   perMachine: false
   allowToChangeInstallationDirectory: true
@@ -31,8 +72,6 @@ nsis:
   artifactName: LumEdit-${version}-setup.${ext}
   # 安装目录安全加固：强制独立 LumEdit 子文件夹 + 卸载防误删
   include: build/installer.nsh
-portable:
-  artifactName: LumEdit-${version}-portable.${ext}
 asar: true
 # electron-updater 依赖发布时生成的 latest.yml；仓库创建后执行 `npm run dist:full` 即会产出，
 # 随后把 release/ 下安装包与 latest.yml 一并上传到 GitHub Release。

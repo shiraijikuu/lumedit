@@ -13,7 +13,6 @@ export type BatchItemStatus = 'pending' | 'running' | 'done' | 'error';
 export interface BatchItem {
   path: string;
   name: string;
-  buffer: ArrayBuffer;
   status: BatchItemStatus;
   message?: string;
 }
@@ -28,12 +27,13 @@ export const useBatchStore = defineStore('batch', () => {
   async function addBatchFiles(): Promise<void> {
     const results = await window.api.openImages(true);
     if (!results) return;
+    // 只持有路径（每张几十 MB 的 RAW 若常驻列表，几十张就会爆内存）；
+    // 字节在 startBatch 处理到该张时才按路径读取、用完即随导出 transfer 释放。
     for (const r of results) {
       if (!batchItems.value.some((x) => x.path === r.path)) {
         batchItems.value.push({
           path: r.path,
           name: r.name,
-          buffer: r.buffer,
           status: 'pending',
         });
       }
@@ -72,14 +72,15 @@ export const useBatchStore = defineStore('batch', () => {
     batchProgress.done = 0;
     batchProgress.total = batchItems.value.length;
 
+    // 只传路径；字节由 runBatch 在处理到每张时通过 readBuffer 按需读取（内存与批数量解耦）
     const sources: BatchSourceItem[] = batchItems.value.map((it) => ({
       path: it.path,
       name: it.name,
-      buffer: it.buffer.slice(0),
     }));
     const result = await runBatch(
       {
         items: sources,
+        readBuffer: (absPath) => window.api.readBuffer(absPath),
         params: cloneParams(editor.params),
         lut: editor.lutData,
         format: editor.exportOptions.format,

@@ -18,6 +18,12 @@
   </head>
   <body>
     <pre id="log">smoke starting…</pre>
-    <script type="module" src="./smoke.bundle.js"></script>
+    <script type="module">
+      // #basic → 加载用 basic 档 define 编译的 bundle（双档冒烟矩阵，见 package.json smoke:matrix）
+      const src = location.hash === '#basic' ? './smoke.bundle.basic.js' : './smoke.bundle.js';
+      import(src).catch((err) => {
+        document.title = 'SMOKE_FAIL:bundle ' + (err && err.message ? err.message : String(err));
+      });
+    </script>
   </body>
 </html>
