@@ -75,7 +75,7 @@
 
 - 本轮 RAW 窗口整合与双档测试包已完成。下一步若继续，优先改善 stale 工程的重新定位引导，以及把 `RAW_CACHE_CAPACITY` 呈现为带清理入口的可恢复错误。
 - 尚未完成的能力：工程重开遇到 stale 或缺失 manifest 时把用户直接带进重新定位流程（草稿窗口已有 relocate 动作，但 recover 状态没有可信 locator 作为起点）；Electron 实机 UI 验收；把 `RAW_CACHE_CAPACITY` 呈现为带清理入口的可恢复错误。
-- 当前测试包是 Basic `0.6.0 build 29` / AI `0.6.5 build 30`。主树已从 `0af0a06` 快进到整合提交 `e00d66c`；`lumedittest` 工作树暂时保留为核对备份，不再是待替换候选。
+- 当前测试包是 Basic `0.6.0 build 29` / AI `0.6.5 build 30`。主树已从 `0af0a06` 快进到整合提交 `e00d66c`；确认整合与主树测试通过后，`E:\codex\lumedittest` 工作树已清理，`codex/high-bit-depth-raw` 分支提交仍保留为备用。
 - 已安装旧包的用户要拿到本轮修复，必须安装 build 29 / 30 测试包，旧包不会自动获得。
 - 如要公开发布，先决定是否配置 Windows 代码签名，再使用 Basic 档发布流程上传 `release/basic/` 资产；AI 档没有上传入口。
 - AI 档含 redistribution 为 pending/blocked 的自用模型，不应作为公开发行包上传。
