@@ -12,10 +12,18 @@ async function main() {
   const manifest = { version: 1, cacheEntryId: 'entry1', width: 1, height: 1, tileSize: 256,
     workingSpace: 'linear-rec2020-d65', pixelFormat: 'rgb16le',
     tiles: [{ id: 'tile1', x: 0, y: 0, width: 1, height: 1, byteLength: 6, sha256: 'a'.repeat(64) }] };
+  const legacyV2 = parseProject(JSON.stringify({ app: 'lumedit', version: 2, params: {
+    adjust: { exposure: 1.25 },
+    raw: { version: 1, enabled: true, source: { manifest }, fallbackReason: null },
+  } }));
+  assert.equal(legacyV2.params.raw?.enabled, true, 'v2 preserves its existing RAW settings');
+  assert.equal(legacyV2.params.raw?.source?.manifest.cacheEntryId, 'entry1');
+  assert.equal(legacyV2.params.adjust.exposure, 1.25, 'v2 migration preserves edits');
+  assert.equal(legacyV2.params.rawDevelopment, null, 'v2 remains in legacy development mode');
   const params = cloneParams(defaultEditParams);
   params.raw = { version: 1, enabled: true, source: { manifest: manifest as any }, fallbackReason: null };
   const saved = serializeProject({ sourcePath: null, sourceName: '', params, externalLut: null });
-  assert.equal(JSON.parse(saved).version, 2);
+  assert.equal(JSON.parse(saved).version, 3);
   assert.equal(parseProject(saved).params.raw?.source?.manifest.cacheEntryId, 'entry1');
   for (const mutate of [
     (p: any) => p.raw.source.manifest.version = 900,
