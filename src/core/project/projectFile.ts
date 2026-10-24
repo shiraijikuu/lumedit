@@ -1,10 +1,10 @@
-// .lightedit 工程文件：只存参数与源图/LUT/水印图片的路径引用，不内嵌任何图像字节
+// .lightedit: legacy path references or recoverable RAW IDs plus a bounded last preview.
 import type { EditParams } from '@/types/EditParams';
 import { cloneParams, ensureParams } from '@/types/EditParams';
 
 export const PROJECT_EXT = 'lightedit';
 const PROJECT_APP = 'lumedit';
-const PROJECT_VERSION = 2;
+const PROJECT_VERSION = 3;
 
 export interface ProjectFile {
   app: 'lumedit';
@@ -24,12 +24,13 @@ export function serializeProject(opts: {
   params: EditParams;
   externalLut: { path: string; name: string } | null;
 }): string {
+  const params = cloneParams(opts.params);
   const file: ProjectFile = {
     app: PROJECT_APP,
     version: PROJECT_VERSION,
     createdAt: new Date().toISOString(),
-    source: opts.sourcePath ? { path: opts.sourcePath, name: opts.sourceName } : null,
-    params: cloneParams(opts.params),
+    source: !params.rawDevelopment && opts.sourcePath ? { path: opts.sourcePath, name: opts.sourceName } : null,
+    params,
     externalLut: opts.externalLut,
   };
   return JSON.stringify(file, null, 2);
@@ -77,7 +78,7 @@ export function parseProject(text: string): ProjectFile {
     app: PROJECT_APP,
     version: obj.version,
     createdAt: typeof obj.createdAt === 'string' ? obj.createdAt : '',
-    source: obj.source ?? null,
+    source: params.rawDevelopment ? null : obj.source ?? null,
     params,
     externalLut: obj.externalLut ?? null,
   };
