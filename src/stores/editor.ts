@@ -92,6 +92,7 @@ import {
   type RawDevelopmentPreview,
 } from '@/core/raw/rawDevelopment';
 import { validateRawManifest } from '@/core/raw/rawManifest';
+import { normalizeRawAdjustParams, type RawAdjustParams } from '@/core/raw/rawAdjustParams';
 import { createSourceRouter, planProjectRawOpen, type OpenOrigin } from '@/core/raw/sourceRouting';
 import { useRawDevelopStore } from '@/stores/rawDevelop';
 import { cancelNativePixel, runNativeMask, type NativeSegmentationResult } from '@/core/ai/nativeClient';
@@ -240,19 +241,52 @@ export const useEditorStore = defineStore('editor', () => {
   const history = createStack<EditParams>();
   const canUndo = ref(false);
   const canRedo = ref(false);
+  /**
+   * 与 history.past / history.future 一一对应的动作名。
+   * pastLabels[i] 是「做出第 i+1 步的那个动作」，所以它同时是 past[i] 之后那个状态的产生原因。
+   * 历史面板按它显示「你做过什么」，点击某一行就是回到那一步之后的状态（PS 的口径）。
+   */
+  const pastLabels = ref<string[]>([]);
+  const futureLabels = ref<string[]>([]);
+  /** history.past 是普通数组，不是响应式的；每次改动加一，让面板的 computed 重算 */
+  const historySeq = ref(0);
+  /** 当前右栏所在的 tab，历史条目拿它当默认名字 */
+  const uiTab = ref('adjust');
+  /** 给下一次快照起名。用 withLabel('裁剪') 包住一个动作即可 */
+  let nextLabel: string | null = null;
   let scrubbing = false;
   let scrubSnapshot: EditParams | null = null;
   let commitTimer: ReturnType<typeof setTimeout> | null = null;
+
+  function withLabel(name: string): void {
+    nextLabel = name;
+  }
+
+  function takeLabel(): string {
+    const l = nextLabel;
+    nextLabel = null;
+    return l ?? t(`tabs.${uiTab.value}`);
+  }
 
   function refreshHistoryFlags(): void {
     canUndo.value = canUndoStack(history);
     canRedo.value = canRedoStack(history);
   }
 
-  /** 在修改前留存当前快照（拖动开始时调一次即可） */
-  function saveSnapshot(): void {
-    pushSnapshot(history, cloneParams(params), 50);
+  /** 压一次栈：快照 + 名字 + 清空 redo。所有入口都必须走这里，否则标签会错位。 */
+  function pushHistory(snapshot: EditParams, label: string, limit = 50): void {
+    pushSnapshot(history, snapshot, limit);
+    pastLabels.value.push(label);
+    if (pastLabels.value.length > limit) pastLabels.value.shift();
+    // pushSnapshot 已经清空 future，标签跟着清
+    futureLabels.value = [];
     refreshHistoryFlags();
+    historySeq.value++;
+  }
+
+  /** 在修改前留存当前快照（拖动开始时调一次即可） */
+  function saveSnapshot(label?: string): void {
+    pushHistory(cloneParams(params), label ?? takeLabel());
   }
 
   /**
@@ -264,8 +298,7 @@ export const useEditorStore = defineStore('editor', () => {
       if (!scrubbing) {
         scrubbing = true;
         scrubSnapshot = cloneParams(params);
-        pushSnapshot(history, scrubSnapshot, 50);
-        refreshHistoryFlags();
+        pushHistory(scrubSnapshot, takeLabel());
       }
     } else {
       saveSnapshot();
@@ -297,17 +330,66 @@ export const useEditorStore = defineStore('editor', () => {
   function undoEdit(): void {
     const prev = undoStack(history, cloneParams(params));
     if (!prev) return;
+    const lbl = pastLabels.value.pop() ?? t('history.step');
+    futureLabels.value.push(lbl);
     restoreParams(prev);
     clearEnhanceSession();
     refreshHistoryFlags();
+    historySeq.value++;
   }
 
   function redoEdit(): void {
     const next = redoStack(history, cloneParams(params));
     if (!next) return;
+    const lbl = futureLabels.value.pop() ?? t('history.step');
+    pastLabels.value.push(lbl);
     restoreParams(next);
     clearEnhanceSession();
     refreshHistoryFlags();
+    historySeq.value++;
+  }
+
+  /**
+   * 历史面板的一行。
+   * keep = 走完这么多步之后的状态。0 表示初始状态，等于 past.length 表示当前。
+   * future 为 true 的是被撤销掉的步骤，点它会重做。
+   */
+  interface HistoryRow {
+    label: string;
+    keep: number;
+    future: boolean;
+  }
+
+  const historyRows = computed<HistoryRow[]>(() => {
+    void historySeq.value;
+    const n = history.past.length;
+    const rows: HistoryRow[] = [{ label: t('history.initial'), keep: 0, future: false }];
+    for (let i = 0; i < n; i++) {
+      rows.push({ label: pastLabels.value[i] ?? t('history.step'), keep: i + 1, future: false });
+    }
+    const fn = futureLabels.value.length;
+    // future 是栈，末位才是「下一次重做」，所以从末位往前排
+    for (let idx = fn - 1; idx >= 0; idx--) {
+      rows.push({ label: futureLabels.value[idx] ?? t('history.step'), keep: n + (fn - idx), future: true });
+    }
+    return rows;
+  });
+
+  /** 面板当前高亮的那一行 */
+  const historyIndex = computed(() => {
+    void historySeq.value;
+    return history.past.length;
+  });
+
+  /** 跳到第 keep 步之后的状态。往回走用撤销，往前走用重做，和手动按键是同一条路径。 */
+  function jumpToHistory(keep: number): void {
+    const n = history.past.length;
+    if (keep === n) return;
+    if (keep < n) {
+      for (let i = 0; i < n - keep; i++) undoEdit();
+    } else {
+      for (let i = 0; i < keep - n; i++) redoEdit();
+    }
   }
 
   function restoreParams(srcRaw: EditParams): void {
@@ -2114,6 +2196,14 @@ export const useEditorStore = defineStore('editor', () => {
   function registerAnalyzeCapture(fn: (() => Promise<AnalysisResult>) | null): void {
     analyzeImageCapture = fn;
   }
+  let requestScopeFrameCapture: (() => boolean) | null = null;
+  /** MCP 的按次分析请求：由画布直接读当前输出，不开启持续示波器回读。 */
+  function registerScopeFrameCapture(fn: (() => boolean) | null): void {
+    requestScopeFrameCapture = fn;
+  }
+  function requestScopeFrame(): boolean {
+    return requestScopeFrameCapture?.() ?? false;
+  }
   // AI 像素修复输入：几何后、调色前（AiStage 前）的正向 PNG dataURL，由 EditorCanvas 注册
   let aiInputCapture: ((maxEdge: number) => string | null) | null = null;
   function registerAiInputCapture(fn: ((maxEdge: number) => string | null) | null): void {
@@ -2307,15 +2397,65 @@ export const useEditorStore = defineStore('editor', () => {
   }
 
   // ---------- 导出选项 ----------
-  const exportOptions = reactive({
-    format: 'jpeg' as ExportFormat,
+  // 导出设置跨会话记忆：用户选过一次格式/质量/尺寸，关掉软件再开不该被重置回默认。
+  // 存 localStorage 而不是跟工程走，因为导出习惯是「这台机器上的人」的属性，不是某张图的属性。
+  const EXPORT_PREF_KEY = 'lumedit.export-options';
+  const EXPORT_FORMATS: readonly ExportFormat[] = ['jpeg', 'png', 'webp', 'png16', 'tiff'];
+
+  interface ExportOptionsState {
+    format: ExportFormat;
+    quality: number;
+    keepExif: boolean;
+    stripGps: boolean;
+    scale: number;
+    /** AI 超分导出倍率（仅 AI 档）：1=原尺寸，2/4=超分放大（输出长边约 4096/8192） */
+    upscale: 1 | 2 | 4;
+  }
+
+  /** 读回上次的导出设置。任何一项不合法就跳过，坏数据不许把导出打挂。 */
+  function loadExportOptions(): Partial<ExportOptionsState> {
+    try {
+      const raw = localStorage.getItem(EXPORT_PREF_KEY);
+      if (!raw) return {};
+      const j = JSON.parse(raw) as Record<string, unknown>;
+      const out: Partial<ExportOptionsState> = {};
+      if (typeof j.format === 'string' && (EXPORT_FORMATS as readonly string[]).includes(j.format)) {
+        out.format = j.format as ExportFormat;
+      }
+      if (typeof j.quality === 'number' && j.quality >= 0.3 && j.quality <= 1) out.quality = j.quality;
+      if (typeof j.keepExif === 'boolean') out.keepExif = j.keepExif;
+      if (typeof j.stripGps === 'boolean') out.stripGps = j.stripGps;
+      // scale 是 0~1 的浮点，长边快捷尺寸算出来的值也落在这个区间
+      if (typeof j.scale === 'number' && j.scale > 0 && j.scale <= 1) out.scale = j.scale;
+      if (j.upscale === 1 || j.upscale === 2 || j.upscale === 4) out.upscale = j.upscale;
+      return out;
+    } catch {
+      return {};
+    }
+  }
+
+  const exportOptions = reactive<ExportOptionsState>({
+    format: 'jpeg',
     quality: 0.92,
     keepExif: true,
     stripGps: true,
     scale: 1,
-    /** AI 超分导出倍率（仅 AI 档）：1=原尺寸，2/4=超分放大（输出长边约 4096/8192） */
-    upscale: 1 as 1 | 2 | 4,
+    upscale: 1,
+    ...loadExportOptions(),
   });
+
+  // 写回：localStorage 不可用（隐私模式 / 配额满）时静默放弃，不影响导出本身
+  watch(
+    exportOptions,
+    (v) => {
+      try {
+        localStorage.setItem(EXPORT_PREF_KEY, JSON.stringify(v));
+      } catch {
+        /* 存不下就算了，下次回默认值 */
+      }
+    },
+    { deep: true }
+  );
   const exporting = ref(false);
   /** 原生 AI 导出进度（分块/分阶段），无 AI 时为 null */
   const exportProgress = ref<{ ratio: number; feature: string } | null>(null);
@@ -2337,8 +2477,104 @@ export const useEditorStore = defineStore('editor', () => {
     void cancelNativePixel();
   }
 
-  // ---------- 图片会话条 / 最近打开 / 会话恢复 ----------
+  // ---------- 挑片标记（星级 / 旗标） ----------
+  // 存 localStorage 而不是存进会话：标记是「这张照片在这个人眼里的价值」，
+  // 重开软件、过几天再打开同一张图，都应该还在。会话只活一次，装不下这个语义。
   interface SessionImage { path: string; name: string; buffer?: ArrayBuffer; thumb: string; params: EditParams | null; }
+  const MARKS_KEY = 'lumedit.film-marks';
+  const MAX_MARK_ENTRIES = 2000;
+  type MarkFlag = 'pick' | 'reject' | null;
+  interface Mark {
+    rating: number;
+    flag: MarkFlag;
+  }
+
+  /** 有路径就按路径，剪贴板之类没有路径的按名字兜底 */
+  function markKey(path: string, name: string): string {
+    return path || `name:${name}`;
+  }
+
+  function loadMarks(): Record<string, Mark> {
+    try {
+      const raw = localStorage.getItem(MARKS_KEY);
+      if (!raw) return {};
+      const j = JSON.parse(raw) as Record<string, unknown>;
+      const out: Record<string, Mark> = {};
+      for (const [k, v] of Object.entries(j)) {
+        if (!v || typeof v !== 'object') continue;
+        const o = v as Record<string, unknown>;
+        const rating =
+          typeof o.rating === 'number' ? Math.max(0, Math.min(5, Math.round(o.rating))) : 0;
+        const flag: MarkFlag = o.flag === 'pick' || o.flag === 'reject' ? o.flag : null;
+        // 全空的条目不留，免得文件越攒越大
+        if (rating === 0 && flag === null) continue;
+        out[k] = { rating, flag };
+      }
+      return out;
+    } catch {
+      return {};
+    }
+  }
+
+  const marks = ref<Record<string, Mark>>(loadMarks());
+  const filmFilter = ref<'all' | 'pick' | 'rated3' | 'reject'>('all');
+
+  function persistMarks(): void {
+    try {
+      const entries = Object.entries(marks.value);
+      // 超上限丢最旧的（JS 对象保插入顺序，最早进去的在前面）
+      if (entries.length > MAX_MARK_ENTRIES) {
+        marks.value = Object.fromEntries(entries.slice(entries.length - MAX_MARK_ENTRIES));
+      }
+      localStorage.setItem(MARKS_KEY, JSON.stringify(marks.value));
+    } catch {
+      /* 存不下就算了，本次会话内仍然有效 */
+    }
+  }
+
+  function markOf(path: string, name: string): Mark {
+    return marks.value[markKey(path, name)] ?? { rating: 0, flag: null };
+  }
+
+  /** 再点同一颗星就是取消，和 Lightroom 一致 */
+  function setRating(path: string, name: string, rating: number): void {
+    const k = markKey(path, name);
+    const cur = marks.value[k] ?? { rating: 0, flag: null };
+    const want = Math.max(0, Math.min(5, Math.round(rating)));
+    const value = cur.rating === want ? 0 : want;
+    if (value === 0 && cur.flag === null) delete marks.value[k];
+    else marks.value[k] = { rating: value, flag: cur.flag };
+    persistMarks();
+  }
+
+  /** 无标记 → 留用 → 排除 → 无标记，三态循环 */
+  function cycleFlag(path: string, name: string): void {
+    const k = markKey(path, name);
+    const cur = marks.value[k] ?? { rating: 0, flag: null };
+    const order: MarkFlag[] = [null, 'pick', 'reject'];
+    const next = order[(order.indexOf(cur.flag) + 1) % order.length];
+    if (next === null && cur.rating === 0) delete marks.value[k];
+    else marks.value[k] = { rating: cur.rating, flag: next };
+    persistMarks();
+  }
+
+  /**
+   * 胶片条该显示哪些图。
+   * 返回的是原数组下标，因为 openSessionImage 按下标取，过滤后不能把下标搞乱。
+   */
+  const visibleSessionImages = computed<{ it: SessionImage; i: number }[]>(() => {
+    const indexed = sessionImages.value.map((it, i) => ({ it, i }));
+    const f = filmFilter.value;
+    if (f === 'all') return indexed;
+    return indexed.filter(({ it }) => {
+      const m = markOf(it.path, it.name);
+      if (f === 'pick') return m.flag === 'pick';
+      if (f === 'reject') return m.flag === 'reject';
+      return m.rating >= 3;
+    });
+  });
+
+  // ---------- 图片会话条 / 最近打开 / 会话恢复 ----------
   const sessionImages = ref<SessionImage[]>([]);
   const SESSION_CAP = 20;
   let sessionCapWarned = false;
@@ -2749,7 +2985,11 @@ export const useEditorStore = defineStore('editor', () => {
         const plan = planProjectRawOpen({ name, path: '', ref: proj.params.rawDevelopment });
         const preview = plan.kind === 'adopt' ? plan.ref.lastPreview : plan.kind === 'recover' ? plan.preview : null;
         if (!preview) {
-          toast('error', t('raw.highStatePreview'));
+          const recoveryRef = plan.kind === 'adopt' ? plan.ref : plan.kind === 'recover' ? plan.ref : null;
+          if (recoveryRef) {
+            rawDevelop.openRecovery(recoveryRef, proj.params.rawAdjust);
+            toast('info', t('raw.highStatePreview'));
+          } else toast('error', t('raw.highStatePreview'));
           return;
         }
         let prepared: PreparedImageObject | null = await prepareRawProjectPreview(name, preview);
@@ -3124,9 +3364,10 @@ export const useEditorStore = defineStore('editor', () => {
       console.warn('[raw] 兼容预览生成失败:', err);
       return null;
     });
-    pendingRawOpen = { kind: 'open', path, name, params: pendingDirect?.params ?? null };
+    const carriedParams = pendingDirect?.params ?? null;
+    pendingRawOpen = { kind: 'open', path, name, params: carriedParams };
     pendingDirect = null;
-    rawDevelop.openDraft(authorized.locator, preview ?? undefined);
+    rawDevelop.openDraft(authorized.locator, preview ?? undefined, carriedParams?.rawAdjust);
     return true;
   }
 
@@ -3162,12 +3403,17 @@ export const useEditorStore = defineStore('editor', () => {
   }
 
   /** 草稿窗口确认：先准备首屏并预热 RAW，全部成功后在一个同步边界内提交。 */
-  async function confirmRawDraft(candidate: RawDevelopedSource): Promise<void> {
+  async function confirmRawDraft(candidate: RawDevelopedSource, draftAdjust?: RawAdjustParams): Promise<void> {
     const pending = pendingRawOpen;
     pendingRawOpen = null;
     if (!pending) return;
+    const nextRawAdjust = normalizeRawAdjustParams(draftAdjust);
     if (pending.kind === 'redevelop') {
-      try { await adoptRawDevelopedSource(candidate); }
+      try {
+        await adoptRawDevelopedSource(candidate);
+        const current = normalizeRawAdjustParams(params.rawAdjust);
+        if (JSON.stringify(current) !== JSON.stringify(nextRawAdjust)) mutate(p => { p.rawAdjust = { ...nextRawAdjust }; });
+      }
       catch (err) {
         console.error('[raw] 重新开发采用失败:', err);
         toast('error', t('msg.openImageFail', { v: err instanceof Error ? err.message : String(err) }));
@@ -3187,6 +3433,7 @@ export const useEditorStore = defineStore('editor', () => {
         },
       });
       await restoreLoadedParams(pending.params);
+      params.rawAdjust = { ...nextRawAdjust };
     } catch (err) {
       prepared?.decoded.bitmap.close();
       console.error('[raw] 采用失败:', err);
@@ -3204,7 +3451,7 @@ export const useEditorStore = defineStore('editor', () => {
       sourceId: ref.sourceId,
       fingerprint: { ...ref.fingerprint },
       name: imageName.value || 'RAW',
-    }, ref.lastPreview ?? undefined);
+    }, ref.lastPreview ?? undefined, params.rawAdjust);
     rawDevelop.setQuality(ref.development.quality);
     rawDevelop.setHighBitDepth(ref.development.highBitDepth);
     pendingRawOpen = { kind: 'redevelop' };
@@ -3332,12 +3579,13 @@ export const useEditorStore = defineStore('editor', () => {
     builtinLuts, externalLut, lutData, lutVersion, lutLoading, currentLutName,
     userLuts, loadUserLuts, importUserLuts, selectUserLut, renameUserLut, categorizeUserLut, removeUserLut,
     exportOptions, exporting, exportProgress, cancelExport, buildNativePixel,
-    wmPreviewUrl, wmPreviewStale, registerEditedCapture, registerAnalyzeCapture, scheduleWmPreview, captureEditedBitmap,
+    wmPreviewUrl, wmPreviewStale, registerEditedCapture, registerAnalyzeCapture, registerScopeFrameCapture, requestScopeFrame, scheduleWmPreview, captureEditedBitmap,
     registerRawRendererPreflight,
     registerAiInputCapture, captureAiInputDataUrl, registerAiResultSink, setAiResultBitmap,
     setWatermarkEnabled, openCwmStudio, applyCwmResult, clearWatermark, refreshWmPreview,
     // history / mutate
     mutate, saveSnapshot, endScrub, scheduleCommit, undoEdit, redoEdit,
+    uiTab, historyRows, historyIndex, jumpToHistory, withLabel,
     setShowOriginal, resetView,
     // lut
     selectBuiltin, loadExternalCube, setLutStrength, removeLut, syncLutFromParams,
@@ -3346,6 +3594,8 @@ export const useEditorStore = defineStore('editor', () => {
     exportParamsXmp, importParamsXmp,
     paintBrushId, brushRadius, brushHardness, setPaintBrush, brushBeginStroke, brushAddPoint, brushEndStroke,
     sessionImages, openSessionImage, removeSessionImage, restoreSession, openRecent, saveSessionNow,
+    // 挑片标记
+    markOf, setRating, cycleFlag, filmFilter, visibleSessionImages,
     // geometry
     rotate90, toggleFlipH, toggleFlipV, setCrop, resetCrop, resetGeometryAll, resetAdjust, resetColorAll,
     setSoftProof,

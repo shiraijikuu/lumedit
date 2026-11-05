@@ -644,9 +644,13 @@ function buildMenu(recent: { path: string; name: string }[] = []): Menu {
     {
       label: mt('view'),
       submenu: [
-        { label: mt('fit'), accelerator: '0', click: () => sendMenuAction('fit-view') },
-        { label: mt('zoomIn'), accelerator: '+=', click: () => sendMenuAction('zoom-in') },
-        { label: mt('zoomOut'), accelerator: '-', click: () => sendMenuAction('zoom-out') },
+        // 缩放键位对齐 Photoshop：Ctrl+0 适配、Ctrl+= 放大、Ctrl+- 缩小。
+        // 这里只挂 Ctrl 组合，裸 0 / + / - 由渲染层 App.vue 处理。
+        // 两边都挂会双触发：Electron 的菜单加速键不会吃掉键盘事件，渲染层还会再收一次，
+        // 表现为按一下放大两档（1.44 倍而不是 1.2 倍）。
+        { label: mt('fit'), accelerator: 'CommandOrControl+0', click: () => sendMenuAction('fit-view') },
+        { label: mt('zoomIn'), accelerator: 'CommandOrControl+=', click: () => sendMenuAction('zoom-in') },
+        { label: mt('zoomOut'), accelerator: 'CommandOrControl+-', click: () => sendMenuAction('zoom-out') },
         // 开发者工具不在菜单可见，但必须显式注册：自定义菜单会替换 Electron 默认菜单，
         // 不显式加 role 则 Ctrl+Shift+I 失效。visible:false 不显示但快捷键仍生效。
         { role: 'toggleDevTools', visible: false },

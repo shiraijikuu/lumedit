@@ -10,6 +10,8 @@
             @open-exif="exifOpen = true"
             @open-agent="agentOpen = true"
             @open-shortcuts="shortcutsOpen = true"
+            @open-history="historyOpen = true"
+            @open-palette="paletteOpen = true"
           />
           <main class="workspace">
             <EditorCanvas />
@@ -24,6 +26,15 @@
       <ExifModal :open="exifOpen" @close="exifOpen = false" />
       <AgentAccessDialog :open="agentOpen" @close="agentOpen = false" />
       <ShortcutsModal :open="shortcutsOpen" @close="shortcutsOpen = false" />
+      <HistoryPanel :open="historyOpen" @close="historyOpen = false" />
+      <CommandPalette
+        :open="paletteOpen"
+        @close="paletteOpen = false"
+        @history="openHistoryFromPalette"
+        @shortcuts="shortcutsOpen = true"
+        @about="aboutOpen = true"
+        @check-update="manualCheck"
+      />
       <RawDevelopDialog @confirm="store.confirmRawDraft" @cancel="store.cancelRawDraftOpen" />
       <AiProgressBar v-if="IS_AI_TIER" />
       <SessionRestoreDialog
@@ -48,6 +59,8 @@ import AboutModal from './components/AboutModal.vue';
 import ExifModal from './components/ExifModal.vue';
 import AgentAccessDialog from './components/AgentAccessDialog.vue';
 import ShortcutsModal from './components/ShortcutsModal.vue';
+import HistoryPanel from './components/HistoryPanel.vue';
+import CommandPalette from './components/CommandPalette.vue';
 import RawDevelopDialog from './components/RawDevelopDialog.vue';
 import SessionRestoreDialog from './components/SessionRestoreDialog.vue';
 import FilmStrip from './components/FilmStrip.vue';
@@ -62,6 +75,8 @@ const store = useEditorStore();
 const { checkNow } = useUpdate();
 const aboutOpen = ref(false);
 const shortcutsOpen = ref(false);
+const historyOpen = ref(false);
+const paletteOpen = ref(false);
 const exifOpen = ref(false);
 const agentOpen = ref(false);
 /** 启动时探查到的「上次未关闭的编辑会话」，非 null 则弹窗询问是否恢复 */
@@ -71,12 +86,28 @@ function manualCheck(): void {
   void checkNow(false);
 }
 
+/** 命令面板里点「打开编辑历史」：先关面板再开历史，避免两层浮层叠着 */
+function openHistoryFromPalette(): void {
+  paletteOpen.value = false;
+  historyOpen.value = true;
+}
+
 // ---------- 全局快捷键 ----------
 
 function onKeydown(e: KeyboardEvent): void {
   const ctrl = e.ctrlKey || e.metaKey;
   const tag = (e.target as HTMLElement)?.tagName;
   const typing = tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT';
+
+  // 命令面板：Ctrl+K 开关，放在所有分支之前，别的组合抢不走。
+  if (ctrl && e.key.toLowerCase() === 'k') {
+    e.preventDefault();
+    paletteOpen.value = !paletteOpen.value;
+    return;
+  }
+  // 面板开着时其余按键全交给它自己处理（它的输入框已经 stopPropagation，
+  // 这里再兜一层，防止焦点被点到别处后 Ctrl+S / Ctrl+E 被顺手触发）。
+  if (paletteOpen.value) return;
   
   // 空格：只阻止默认滚动行为，不绑定任何功能（避免误触重置视图/平移）
   if (e.key === ' ' && !typing) {
@@ -122,23 +153,31 @@ function onKeydown(e: KeyboardEvent): void {
       }
     }
     
-    // 工具切换快捷键（PS 风格：B=液化，H=图章，E=污点修复）
+    // 工具切换（键位对齐 Photoshop）
+    //   S           仿制图章（PS 的 S）
+    //   Shift + J   污点修复（PS 的 J 是修复画笔家族；J 本身留给剪裁警告，那是 ACR 的习惯）
+    //   Ctrl+Shift+X 液化（PS 的液化快捷键）
+    // 同一套工具再按一次同一个键就退出，不用去面板里关。
     if (!typing && !ctrl && !e.altKey) {
-      if (e.key.toLowerCase() === 'b' && !store.liquifyActive && !store.retouchActive) {
+      const k = e.key.toLowerCase();
+      if (k === 's' && !e.shiftKey) {
         e.preventDefault();
-        store.toggleLiquifyActive();
+        if (store.retouchActive && store.retouchKind === 'clone') {
+          store.toggleRetouchActive();
+        } else {
+          if (!store.retouchActive) store.toggleRetouchActive();
+          store.setRetouchKind('clone');
+        }
         return;
       }
-      if (e.key.toLowerCase() === 'h' && !store.retouchActive) {
+      if (k === 'j' && e.shiftKey) {
         e.preventDefault();
-        store.toggleRetouchActive();
-        store.setRetouchKind('clone');
-        return;
-      }
-      if (e.key.toLowerCase() === 'e' && !store.retouchActive) {
-        e.preventDefault();
-        store.toggleRetouchActive();
-        store.setRetouchKind('heal');
+        if (store.retouchActive && store.retouchKind === 'heal') {
+          store.toggleRetouchActive();
+        } else {
+          if (!store.retouchActive) store.toggleRetouchActive();
+          store.setRetouchKind('heal');
+        }
         return;
       }
     }
@@ -176,6 +215,10 @@ function onKeydown(e: KeyboardEvent): void {
   } else if (ctrl && e.altKey && e.key.toLowerCase() === 'v' && !typing) {
     e.preventDefault();
     store.pasteEdits();
+  } else if (ctrl && e.shiftKey && e.key.toLowerCase() === 'x' && !typing) {
+    // 液化：PS 的 Ctrl+Shift+X
+    e.preventDefault();
+    store.toggleLiquifyActive();
   } else if (ctrl && e.shiftKey && e.key.toLowerCase() === 'c' && !typing) {
     e.preventDefault();
     void store.copyToClipboard();
@@ -199,11 +242,12 @@ function onKeydown(e: KeyboardEvent): void {
     store.redoEdit();
   } else if (e.key === '\\' && !typing) {
     store.setShowOriginal(true);
-  } else if (e.key === '0' && !typing) {
+  } else if (e.key === '0' && !typing && !ctrl) {
+    // 带 Ctrl 的版本由原生菜单的加速键处理；这里再拦一次会变成缩放两次
     store.resetView();
-  } else if ((e.key === '=' || e.key === '+') && !typing) {
+  } else if ((e.key === '=' || e.key === '+') && !typing && !ctrl) {
     store.zoomBy(1.2);
-  } else if (e.key === '-' && !typing) {
+  } else if (e.key === '-' && !typing && !ctrl) {
     store.zoomBy(1 / 1.2);
   }
 }

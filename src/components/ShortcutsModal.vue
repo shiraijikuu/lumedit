@@ -86,20 +86,21 @@ const groups = computed(() => [
     title: t('shortcuts.groupView'),
     rows: [
       { k: 'J', v: t('shortcuts.clip') },
-      { k: '0', v: t('shortcuts.fit') },
-      { k: '+ / =', v: t('shortcuts.zoomIn') },
-      { k: '-', v: t('shortcuts.zoomOut') },
+      { k: 'Ctrl + 0', v: t('shortcuts.fit') },
+      { k: 'Ctrl + =', v: t('shortcuts.zoomIn') },
+      { k: 'Ctrl + -', v: t('shortcuts.zoomOut') },
+      { k: '0 / + / -', v: t('shortcuts.zoomBare') },
       { k: '\\', v: t('shortcuts.original') },
     ],
   },
   {
     title: t('shortcuts.groupTool'),
     rows: [
-      { k: 'B', v: t('shortcuts.liquify') },
+      { k: 'Ctrl + Shift + X', v: t('shortcuts.liquify') },
       { k: '[ / ]', v: t('shortcuts.resizeBrush') },
       { k: 'T', v: t('shortcuts.cycleLiquifyTool') },
-      { k: 'H', v: t('shortcuts.cloneStamp') },
-      { k: 'E', v: t('shortcuts.heal') },
+      { k: 'S', v: t('shortcuts.cloneStamp') },
+      { k: 'Shift + J', v: t('shortcuts.heal') },
       { k: 'C', v: t('shortcuts.toggleRetouchTool') },
       { k: 'Alt + Click', v: t('shortcuts.sampleClone') },
     ],
@@ -113,7 +114,10 @@ const groups = computed(() => [
   },
   {
     title: t('shortcuts.groupGeneral'),
-    rows: [{ k: 'F1', v: t('shortcuts.showShortcuts') }],
+    rows: [
+      { k: 'Ctrl + K', v: t('shortcuts.palette') },
+      { k: 'F1', v: t('shortcuts.showShortcuts') },
+    ],
   },
 ]);
 </script>

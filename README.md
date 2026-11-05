@@ -1,6 +1,6 @@
 # LumEdit · 光影轻修
 
-> **开发状态（2026-10-25，未发布）：** RAW 已统一为「先进入开发窗口、确认后进主编辑器」，并补齐原子确认、工程内嵌预览重开及「返回 RAW 调整」。高位深快取默认位于软件资料根下的 `LumEditData\\raw\\raw-v1`，普通导入不弹路径选择；使用者仍可在设置中主动更改。两档本地测试包为 Basic `0.6.0 build 29` / AI `0.6.5 build 30`，未发布、未上传 AI。见 [兼容矩阵与验收状态](docs/raw-foundation-readiness.md) 与 [非破坏性 RAW 窗口方案](docs/RAW-DEVELOPMENT-WINDOW-PROPOSAL.md)。
+> **开发状态（2026-10-26，未发布）：** RAW 已统一为「先进入开发窗口、确认后进主编辑器」，窗口包含图像预览与九项线性 RAW 开发参数，并补齐原子确认、工程内嵌预览重开及「返回 RAW 调整」。高位深快取默认位于软件资料根下的 `LumEditData\\raw\\raw-v1`，普通导入不弹路径选择；使用者仍可在设置中主动更改。两档本地测试包为 Basic `0.6.0 build 30` / AI `0.6.5 build 35`，未发布、未上传 AI。见 [兼容矩阵与验收状态](docs/raw-foundation-readiness.md) 与 [非破坏性 RAW 窗口方案](docs/RAW-DEVELOPMENT-WINDOW-PROPOSAL.md)。
 
 > **Local-first photo editing · 本地优先修图**
 > **EN:** A privacy-first Windows desktop editor for RAW, professional color, masks, LUTs and watermarks.
@@ -15,7 +15,7 @@
 
 **中文：** LumEdit 是一款本地优先、参数式非破坏编辑的 Windows 桌面修图工具。支持 RAW 全分辨率解拜耳与常见图片格式，内置 WebGL2 专业调色管线，覆盖 3D LUT、曲线、HSL、颜色分级、Log 色轮、局部蒙版、调色预设、批量处理、水印工作室与保真导出。照片不上传、无需注册，调整不破坏原图。
 
-- **Version / 版本：** AI v0.6.5 build 30（自用，不发布）/ Basic v0.6.0 build 29（测试档）
+- **Version / 版本：** AI v0.6.5 build 35（自用，不发布）/ Basic v0.6.0 build 30（测试档）
 - **Platform / 平台：** Windows 10 / 11 x64
 - **Author / 作者：** shiraijikuu
 - **AI assistance / AI 协助：** OpenAI Codex
@@ -33,7 +33,7 @@
 
 **中文：** LumEdit 分两个版本发行。两档共享同一套专业调色管线。AI 档额外提供基于 ONNX Runtime 的原生推理，并随包全部 12 个内置模型；基础档只随包 6 个已获再分发授权的模型，走浏览器内（WASM/WebGPU）推理运行时。下表 ⚠️ 表示「模型随包，但功能尚未接线完成／未通过自动断言」，详见表下注释。
 
-| Feature / 功能 | AI Tier / AI 档 (v0.6.5 build 30) | Basic Tier / 基础档 (v0.6.0 build 29) |
+| Feature / 功能 | AI Tier / AI 档 (v0.6.5 build 35) | Basic Tier / 基础档 (v0.6.0 build 30) |
 |---|---|---|
 | **Color pipeline / 调色管线** | ✅ Full / 完整 | ✅ Full / 完整 |
 | **RAW import / RAW 导入** | ✅ | ✅ |
@@ -82,7 +82,7 @@
 ## Features / 功能
 
 **EN**
-- **Import:** JPG / PNG / WebP plus RAW compatibility for ARW, DNG, NEF, CR2, CR3, RAF, ORF, RW2 and 20+ common extensions. **Every RAW open — file picker, drop, recent, session restore, project reopen and batch switch — goes through the RAW development window first**, so the main editor is never mutated before you confirm. The window shows a bounded preview (each side ≤1024 px, decoded ≤1 MiB) taken from the camera's embedded JPEG; confirming it adopts that preview as the development reference and loads the embedded full-size JPEG for the first screen. Switch on high-bit-depth inside the window to decode the full-resolution linear RAW instead (LibRaw, AHD high quality by default); that path writes derived tiles to a cache that is already configured — built-in location under the application data folder, 8 GB quota, high-quality decode — so nothing needs to be chosen before the first decode. Cancelling leaves the current image and every edit untouched. Reads EXIF and applies Orientation 1–8.
+- **Import:** JPG / PNG / WebP plus RAW compatibility for ARW, DNG, NEF, CR2, CR3, RAF, ORF, RW2 and 20+ common extensions. **Every RAW open — file picker, drop, recent, session restore, project reopen and batch switch — goes through the RAW development window first**, so the main editor is never mutated before you confirm. The window shows a bounded preview (each side ≤1024 px, decoded ≤1 MiB) taken from the camera's embedded JPEG; confirming it adopts that preview as the development reference and loads the embedded full-size JPEG for the first screen. Switch on high-bit-depth inside the window to decode the full-resolution linear RAW instead (LibRaw, AHD high quality by default); that path writes derived tiles to a cache that is already configured — built-in location under the application data folder, 8 GB quota, high-quality decode — so nothing needs to be chosen before the first decode. The draft shows real decode progress; if the cache is full, you can explicitly clear derived tiles, choose another location, or keep the compatibility preview. Clearing never deletes the original RAW and never retries automatically. Cancelling leaves the current image and every edit untouched. Reads EXIF and applies Orientation 1–8.
 - **Sensor-standard frame:** LibRaw output carries the vendor's active-area margin — on a Sony A7C II it is 7028×4688 while the camera's own frame (and what Photoshop opens) is 7008×4672. LumEdit crops the demosaic result to the exact camera frame, so the full-res image matches the in-camera JPEG and Photoshop in both size and composition. The crop origin is measured, not guessed: cross-region pixel-level NCC alignments on real ARWs return (12,8) for landscape and (8,8) for portrait, zero variance, confirmed end-to-end by pixel-exact sub-window comparison. dcraw already rotates its output per EXIF, so the measured sensor-native margins are mapped into the current display orientation rather than the preview dimensions being swapped.
 - **Exposure anchor:** the demosaiced linear data is anchored by its p99.9 luminance to ACES 0.91 before the ACES→sRGB bake. Measured against the camera's embedded JPEG on 9 real ARWs, mean luminance ratio **0.997 ± 0.009** (previous anchor: 0.732 ± 0.031), crushed blacks **4.3%** (was 10.4%). White balance itself was already accurate; the gap was purely the exposure anchor.
 - **On-demand HD zoom:** the working preview is downsampled to a 2000 px long edge for fluent interaction. Zoom in and LumEdit re-decodes a higher-resolution source from the original bytes — 2000 → 4096 → native, guarded by a pixel budget — so anything at 100% and beyond shows real sensor pixels instead of an upscaled preview.
@@ -159,7 +159,7 @@
 - **AI 人脸精修**：先用 YuNet 定位人脸（内置 232KB 检测模型）并回传 5 个关键点（左右眼、鼻尖、左右嘴角），再把人脸裁出来交给 Segformer 全分辨率解析，分割皮肤、眼、眉、唇。磨皮新增频率分离模式（低频修瑕 + 高频保留质感），眼 / 眉 / 唇选区收窄成以关键点为中心的软椭圆，侧脸或低头时唇色、眉色滑块也不会再落到鼻梁、脸颊上。
 
 **中文**
-- **导入**：支持 JPG / PNG / WebP；兼容 ARW、DNG、NEF、CR2、CR3、RAF、ORF、RW2 等 20 多种常见 RAW 扩展名。**RAW 打开一律先过开发窗口**，文件选择、拖放、最近打开、会话恢复、工程重开、批次切换六个入口行为一致，确认之前主编辑器一动不动。窗口里的预览取自相机内嵌 JPEG 并压到有界尺寸（每边不超过 1024 像素、解码后不超过 1 MiB）；直接确认就是把这个预览作为开发参照，首屏仍加载内嵌全尺寸 JPEG。要全分辨率线性原片，在窗口里打开高位深开关，走 LibRaw 解拜耳（默认 AHD 高质量档，也可选 PPG 快速档）。这条路径用的缓存已经配好了：位置在应用数据目录下，配额 8 GB，解码高质量，第一次解码之前不需要选任何东西。取消则当前图与全部编辑原样保留。读取 EXIF 并按 Orientation 1–8 转正。
+- **导入**：支持 JPG / PNG / WebP；兼容 ARW、DNG、NEF、CR2、CR3、RAF、ORF、RW2 等 20 多种常见 RAW 扩展名。**RAW 打开一律先过开发窗口**，文件选择、拖放、最近打开、会话恢复、工程重开、批次切换六个入口行为一致，确认之前主编辑器一动不动。窗口里的预览取自相机内嵌 JPEG 并压到有界尺寸（每边不超过 1024 像素、解码后不超过 1 MiB）；直接确认就是把这个预览作为开发参照，首屏仍加载内嵌全尺寸 JPEG。要全分辨率线性原片，在窗口里打开高位深开关，走 LibRaw 解拜耳（默认 AHD 高质量档，也可选 PPG 快速档）。这条路径用的缓存已经配好了：位置在应用数据目录下，配额 8 GB，解码高质量，第一次解码之前不需要选任何东西。草稿窗口会显示真实解码进度；缓存满时可主动清理衍生分块、改位置，或继续使用兼容预览。清理不会删除原始 RAW，也不会自动重试。取消则当前图与全部编辑原样保留。读取 EXIF 并按 Orientation 1–8 转正。
 - **机身标准画幅对齐**：LibRaw 输出含厂商有效区余量——以 Sony A7C II 为例是 7028×4688，而机身标准画幅（也是 Photoshop 打开后的尺寸）是 7008×4672。LumEdit 会把解拜耳结果裁到机身标准画幅，全分辨率原片的尺寸与构图和机身 JPEG、PS 完全一致。裁剪原点靠实测而非估算：真实 ARW 上跨区域像素级 NCC 对位，横拍恒为 (12,8)、竖拍恒为 (8,8)，零方差，并以像素级子窗口比对端到端确证。dcraw 已按 EXIF 把输出转正，因此实测的传感器原生余量会按 orientation 映射到当前显示方向，而不是去交换预览尺寸的宽高。
 - **曝光锚点**：解拜耳得到的线性数据在 ACES→sRGB 烘焙前，按亮度 p99.9 锚到 ACES 0.91。以 9 张真实 ARW 的机身内嵌 JPEG 为参照实测：亮度比均值 **0.997 ± 0.009**（原锚点 0.732 ± 0.031），死黑占比 **4.3%**（原 10.4%）。白平衡本身一直准确，差距完全来自曝光锚点。
 - **按需高清放大**：工作预览统一降采样到长边 2000 以保证交互流畅；一旦放大到需要更多像素，软件会按视口真实需求从源字节重新解码更高级别（2000 → 4096 → 原尺寸，带像素预算保护），100% 以上看到的是传感器真实像素，而不是被拉大的预览图。
@@ -434,14 +434,24 @@ https://cdn.jsdelivr.net/gh/shiraijikuu/lumedit@main/update.json
 | Ctrl + S | Save project / 保存工程 |
 | Ctrl + Shift + O | Open project / 打开工程 |
 | Ctrl + E | Export / 导出 |
-| Ctrl + Z / Ctrl + Y | Undo / Redo / 撤销 / 重做 |
+| Ctrl + K | Command palette / 命令面板（搜功能、搜动作） |
+| Ctrl + Z / Ctrl + Y / Ctrl + Shift + Z | Undo / Redo / 撤销 / 重做 |
 | Ctrl + Alt + C / Ctrl + Alt + V | Copy / Paste adjustments / 复制 / 粘贴调整 |
 | Ctrl + Shift + C | Copy to clipboard / 复制到剪贴板 |
 | J | Toggle clipping warnings / 剪裁警告开关 |
 | `\` (hold) | View original / 按住查看原图 |
-| `0` | Fit to window / 适配窗口 |
-| `+` / `-` | Zoom / 缩放 |
+| Ctrl + 0 | Fit to window / 适配窗口 |
+| Ctrl + = / Ctrl + - | Zoom / 缩放 |
+| `0` / `+` / `-` | Same, without Ctrl / 同上，不带 Ctrl 也可以 |
+| Ctrl + Shift + X | Liquify / 液化 |
+| S | Clone stamp / 仿制图章 |
+| Shift + J | Spot healing / 污点修复 |
+| `[` / `]` | Brush size / 笔刷大小 |
 | Enter / Esc | Apply / cancel crop / 裁剪应用 / 取消 |
+
+Tool keys follow Photoshop: `S` for the clone stamp, the `J` family for healing (Shift+J here, because plain `J` toggles clipping the way Camera Raw does), and `Ctrl+Shift+X` for Liquify. Zoom moved onto `Ctrl` so it matches PS, and plain `0` / `+` / `-` still work as a convenience.
+
+工具键对齐 Photoshop：`S` 是仿制图章，修复画笔属于 `J` 家族（这里用 Shift+J，因为裸 `J` 按 Camera Raw 的习惯留给了剪裁警告），液化是 `Ctrl+Shift+X`。缩放改到 `Ctrl` 上，和 PS 一致，裸 `0` / `+` / `-` 也保留，图省事。
 
 ---
 

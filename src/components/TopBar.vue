@@ -29,6 +29,12 @@
       <button class="icon-btn" :title="t('topbar.redoTitle')" :disabled="!store.canRedo" @click="store.redoEdit()">
         ↷
       </button>
+      <button class="icon-btn text-icon" :title="t('topbar.historyTitle')" :disabled="!store.canUndo" @click="$emit('openHistory')">
+        {{ t('topbar.history') }}
+      </button>
+      <button class="icon-btn text-icon" :title="t('topbar.paletteTitle')" @click="$emit('openPalette')">
+        {{ t('topbar.palette') }}
+      </button>
       <button class="icon-btn text-icon" :title="t('topbar.copyEditsTitle')" :disabled="!store.hasImage" @click="store.copyEdits()">
         {{ t('topbar.copyEdits') }}
       </button>
@@ -110,6 +116,8 @@ defineEmits<{
   (e: 'openExif'): void;
   (e: 'openAgent'): void;
   (e: 'openShortcuts'): void;
+  (e: 'openHistory'): void;
+  (e: 'openPalette'): void;
 }>();
 const otherLangLabel = computed(() => (getLocale() === 'zh-CN' ? 'EN' : '中'));
 </script>

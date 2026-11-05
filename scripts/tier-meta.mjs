@@ -1,8 +1,8 @@
 import path from 'node:path';
 
 export const TIER_META = Object.freeze({
-  ai: Object.freeze({ version: '0.6.5', build: 30, config: 'electron-builder.yml' }),
-  basic: Object.freeze({ version: '0.6.0', build: 29, config: 'electron-builder.basic.yml' }),
+  ai: Object.freeze({ version: '0.6.5', build: 35, config: 'electron-builder.yml' }),
+  basic: Object.freeze({ version: '0.6.0', build: 30, config: 'electron-builder.basic.yml' }),
 });
 
 export function resolveTier(argv = process.argv, env = process.env, fallback = 'basic') {

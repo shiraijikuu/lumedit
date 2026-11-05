@@ -5,15 +5,17 @@ import renderer from 'vite-plugin-electron-renderer';
 import { resolve } from 'node:path';
 import fs from 'node:fs';
 import { build as esbuildBuild } from 'esbuild';
+import { TIER_META } from './scripts/tier-meta.mjs';
 
 // 双档构建：LUMEDIT_TIER=basic 产出基础版（0.6.0），默认/ai 产出 AI 自用版（0.6.5）。
-// 常量同时注入渲染层、主进程、preload；electron-builder 的产物版本由 scripts/dist.mjs 用 -c.version 覆盖。
+// 版本与 build 号的唯一来源是 scripts/tier-meta.mjs，这里直接读，避免两处各写一份后漂移。
+// electron-builder 的产物版本由 scripts/dist.mjs 用 -c.version 覆盖。
 const APP_TIER = process.env.LUMEDIT_TIER === 'basic' ? 'basic' : 'ai';
-const TIER_META = APP_TIER === 'basic' ? { version: '0.6.0', build: 29 } : { version: '0.6.5', build: 30 };
+const APP_META = TIER_META[APP_TIER];
 const appDefines: Record<string, string> = {
   __APP_TIER__: JSON.stringify(APP_TIER),
-  __APP_VERSION__: JSON.stringify(TIER_META.version),
-  __APP_BUILD__: String(TIER_META.build),
+  __APP_VERSION__: JSON.stringify(APP_META.version),
+  __APP_BUILD__: String(APP_META.build),
 };
 
 // 构建后把 ONNX Runtime Web 的 UMD 与 wasm 运行时拷到 dist/ort（AI Worker 经 lumedit://ort 加载）。

@@ -79,7 +79,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref, onMounted, onUnmounted } from 'vue';
+import { computed, onMounted, onUnmounted } from 'vue';
 import GeometryPanel from './panels/GeometryPanel.vue';
 import LiquifyPanel from './panels/LiquifyPanel.vue';
 import RetouchPanel from './panels/RetouchPanel.vue';
@@ -107,47 +107,18 @@ import BatchPanel from './panels/BatchPanel.vue';
 import PluginPanel from './panels/PluginPanel.vue';
 import { t } from '@/i18n';
 import { anyAiFeatureUsable, canUseInternal } from '@/tier';
+import { useEditorStore } from '@/stores/editor';
+import { ALL_PANEL_TABS, PANEL_CATS, type PanelTab } from '@/core/ui/panels';
 
-interface TabDef {
-  v: string;
-  labelKey: string;
-}
+const store = useEditorStore();
 
 /** 全部 18 个旧 tab 的「值 → 文案键」映射。子 tab 行与 v-show 条件都用它，
- *  保证「渲染出来的按钮」和「面板挂载条件」永远一一对应，不会出现有面板无入口。 */
-const ALL_TABS: TabDef[] = [
-  { v: 'geometry', labelKey: 'tabs.geometry' },
-  { v: 'lens', labelKey: 'tabs.lens' },
-  { v: 'raw', labelKey: 'tabs.raw' },
-  { v: 'adjust', labelKey: 'tabs.adjust' },
-  { v: 'primary', labelKey: 'tabs.primary' },
-  { v: 'colorPad', labelKey: 'tabs.colorPad' },
-  { v: 'lut', labelKey: 'tabs.lut' },
-  { v: 'match', labelKey: 'tabs.match' },
-  { v: 'colorWarp', labelKey: 'tabs.colorWarp' },
-  { v: 'filter', labelKey: 'tabs.filter' },
-  { v: 'effectsPlus', labelKey: 'tabs.effectsPlus' },
-  { v: 'library', labelKey: 'tabs.library' },
-  { v: 'blend', labelKey: 'tabs.blend' },
-  { v: 'watermark', labelKey: 'tabs.watermark' },
-  { v: 'ai', labelKey: 'tabs.ai' },
-  { v: 'export', labelKey: 'tabs.exportTab' },
-  { v: 'batch', labelKey: 'tabs.batch' },
-  { v: 'plugins', labelKey: 'tabs.plugins' },
-];
+ *  保证「渲染出来的按钮」和「面板挂载条件」永远一一对应，不会出现有面板无入口。
+ *  清单本身在 @/core/ui/panels，命令面板共用同一份。 */
+const ALL_TABS = ALL_PANEL_TABS;
 
-/** 5 大类分组。每个大类下的 `tabs` 沿用旧 tab 名作为 v-show 条件，
- *  这样 lumedit:tab 事件 / store 跳转 / 历史 URL 都不需要改。 */
-const CATS: { id: string; tabs: string[] }[] = [
-  { id: 'color', tabs: ['adjust', 'primary', 'colorPad', 'lut', 'match', 'colorWarp'] },
-  { id: 'effects', tabs: ['filter', 'effectsPlus'] },
-  { id: 'correct', tabs: ['geometry', 'lens', 'raw'] },
-  { id: 'compose', tabs: ['blend', 'watermark'] },
-  // AI 单独成大类：原版 18 tab 里 ai 就是独立入口，塞进「输出」会让它看起来像消失。
-  // basic 档因为 allTabs 里没有 'ai'，这个大类会被下面的 cats 过滤掉。
-  { id: 'ai', tabs: ['ai'] },
-  { id: 'output', tabs: ['export', 'batch', 'plugins', 'library'] },
-];
+/** 5 大类分组。 */
+const CATS = PANEL_CATS;
 
 /** 没有任何可用 AI 能力时，「AI」大类没有可见子 tab，整个大类一并隐藏 */
 const cats = computed(() => CATS.filter((c) => c.tabs.some((t) => allTabs.value.includes(t))));
@@ -156,8 +127,14 @@ const allTabs = computed<string[]>(() =>
   anyAiFeatureUsable() ? ALL_TABS.map((x) => x.v) : ALL_TABS.filter((x) => x.v !== 'ai').map((x) => x.v),
 );
 
-/** 当前显示的面板：用旧 tab 名，事件 / store 兼容。默认调色大类的第一个子 tab。 */
-const activeTab = ref('adjust');
+/** 当前显示的面板：用旧 tab 名，事件 / store 兼容。默认调色大类的第一个子 tab。
+ *  状态放在 store 里，因为命令面板要能跳、历史面板要拿它当条目标签名。 */
+const activeTab = computed<string>({
+  get: () => store.uiTab,
+  set: (v) => {
+    store.uiTab = v;
+  },
+});
 
 const curCat = computed(() => {
   for (const c of cats.value) {
@@ -167,7 +144,7 @@ const curCat = computed(() => {
 });
 
 /** 当前大类下的子 tab（用于第二行按钮）。basic tier 自动剔除 ai。 */
-const curTabs = computed<TabDef[]>(() => {
+const curTabs = computed<PanelTab[]>(() => {
   const c = cats.value.find((x) => x.id === curCat.value);
   if (!c) return [];
   return ALL_TABS.filter((t) => c.tabs.includes(t.v) && allTabs.value.includes(t.v));
