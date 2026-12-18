@@ -1,15 +1,48 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
-const basic = spawnSync(process.execPath, ['scripts/publish.mjs', '--dry-run', '--tier=basic'], {
-  cwd: process.cwd(),
-  encoding: 'utf8',
-});
-assert.equal(basic.status, 0, `basic publish dry-run failed: ${basic.stderr || basic.stdout}`);
-assert.match(basic.stdout, /release[\\\\/]basic[\\\\/]LumEdit-/);
+const installerName = 'LumEdit-0.6.0-setup.exe';
+
+function writeValidRelease(root) {
+  const releaseDir = path.join(root, 'release', 'basic');
+  mkdirSync(releaseDir, { recursive: true });
+  const installer = Buffer.from('LumEdit CI smoke installer fixture');
+  const sha512 = createHash('sha512').update(installer).digest('base64');
+
+  writeFileSync(path.join(releaseDir, installerName), installer);
+  writeFileSync(path.join(releaseDir, `${installerName}.blockmap`), 'blockmap fixture');
+  writeFileSync(
+    path.join(releaseDir, 'latest.yml'),
+    [
+      'version: 0.6.0',
+      'files:',
+      `  - url: ${installerName}`,
+      `    sha512: ${sha512}`,
+      `    size: ${installer.length}`,
+      `path: ${installerName}`,
+      `sha512: ${sha512}`,
+      '',
+    ].join('\n'),
+  );
+}
+
+const validReleaseRoot = mkdtempSync(path.join(os.tmpdir(), 'lumedit-publish-valid-'));
+try {
+  writeValidRelease(validReleaseRoot);
+  const basic = spawnSync(process.execPath, ['scripts/publish.mjs', '--dry-run', '--tier=basic'], {
+    cwd: process.cwd(),
+    encoding: 'utf8',
+    env: { ...process.env, LUMEDIT_RELEASE_ROOT: validReleaseRoot },
+  });
+  assert.equal(basic.status, 0, `basic publish dry-run failed: ${basic.stderr || basic.stdout}`);
+  assert.match(basic.stdout, /release[\\/]basic[\\/]LumEdit-/);
+} finally {
+  rmSync(validReleaseRoot, { recursive: true, force: true });
+}
 
 const ai = spawnSync(process.execPath, ['scripts/publish.mjs', '--dry-run', '--tier=ai'], {
   cwd: process.cwd(),
@@ -38,17 +71,17 @@ const invalidManifestRoot = mkdtempSync(path.join(os.tmpdir(), 'lumedit-publish-
 try {
   const releaseDir = path.join(invalidManifestRoot, 'release', 'basic');
   mkdirSync(releaseDir, { recursive: true });
-  writeFileSync(path.join(releaseDir, 'LumEdit-0.6.0-setup.exe'), 'abc');
-  writeFileSync(path.join(releaseDir, 'LumEdit-0.6.0-setup.exe.blockmap'), 'blockmap');
+  writeFileSync(path.join(releaseDir, installerName), 'abc');
+  writeFileSync(path.join(releaseDir, `${installerName}.blockmap`), 'blockmap');
   writeFileSync(
     path.join(releaseDir, 'latest.yml'),
     [
       'version: 0.6.0',
       'files:',
-      '  - url: LumEdit-0.6.0-setup.exe',
+      `  - url: ${installerName}`,
       '    sha512: deliberately-wrong',
       '    size: 3',
-      'path: LumEdit-0.6.0-setup.exe',
+      `path: ${installerName}`,
       'sha512: deliberately-wrong',
       '',
     ].join('\n'),
