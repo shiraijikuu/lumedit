@@ -884,7 +884,7 @@ export  default {
     douyin: 'Douyin',
     github: 'GitHub',
     stack: 'Electron · Vue 3 · WebGL2',
-    license: 'MIT License',
+    license: 'PolyForm NC 1.0.0 (code) / MIT (history & listed assets)',
     done: 'Done',
   },
   preset: {

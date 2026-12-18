@@ -2,6 +2,13 @@
 
 ## 未发布 — 2026-11-06（AI 0.6.5/build35，Basic 0.6.0/build30）
 
+### 许可证变更（待发布，生效版本以发布说明为准）
+
+- 自研核心代码由 MIT 迁移为 **PolyForm Noncommercial License 1.0.0**；第三方模型、原生库（LibRaw LGPL/CDDL）、依赖与内嵌 camera-watermark 素材保留原许可；历史版本（至 `v0.4.0` 及迁移提交前代码）继续 MIT。
+- 新增 `LICENSE-SCOPE.md`、`LICENSE-MIT`、`COMMERCIAL-WORK-PERMISSION.md` 与 `NOTICE`；`THIRD_PARTY_NOTICES.md` 仅更新自身许可表述并补充 LibRaw 条目。
+- 明确允许使用 LumEdit 产出的照片与作品进行商业摄影、客户交付、自媒体与电商等商业活动；不覆盖软件核心代码本身的商业集成/再分发。
+- 同步更新 README、许可证徽章、关于弹窗 i18n、`package.json` 与 electron-builder 版权/打包声明。
+
 ### 新增
 
 - 命令面板（Ctrl + K）：按名字搜功能，直接跳到右栏 18 个面板里的任意一个，或者执行打开、保存、导出、撤销、复制调整、一键优化、重置、液化、白平衡吸管等动作，也能搜到内置 LUT、自建 LUT 和调色预设。搜索词做了别名映射，搜「降噪」「锐化」「白平衡」这类参数名也能落到所属面板，不必先知道它在哪个大类。上下键选择，回车执行，Esc 关闭。

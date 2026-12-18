@@ -1,7 +1,7 @@
 # 第三方致谢与许可证声明（THIRD PARTY NOTICES）
 
-LumEdit 本身以 MIT 许可证发布（见 LICENSE，Copyright © 2026 shiraijikuu）。
-本文件列出项目在算法与工程上参考、以及运行所依赖的第三方成果。
+LumEdit 自研核心代码自许可证迁移版本起以 **PolyForm Noncommercial License 1.0.0** 发布（见 `LICENSE`、`LICENSE-SCOPE.md` 与 `COMMERCIAL-WORK-PERMISSION.md`，Copyright © 2026 shiraijikuu）；`LICENSE-SCOPE.md` 列明的部分以及迁移前已发布版本继续适用 MIT（`LICENSE-MIT`）。
+本文件列出项目在算法与工程上参考、以及运行所依赖的第三方成果；第三方代码、模型、原生库、数据与素材均保留其原有许可，本次许可证迁移不重新授权这些部分。
 
 ## 算法参考（未拷贝代码，仅借鉴原理 / 公式）
 
@@ -38,6 +38,14 @@ BSD 3-Clause 全文：https://opensource.org/license/bsd-3-clause
 | vite / @vitejs/plugin-vue / vite-plugin-electron(-renderer) | 构建链 | MIT |
 | typescript / vue-tsc | 类型系统 | Apache-2.0 |
 | esbuild | 冒烟测试打包 | MIT |
+
+## 原生组件
+
+### LibRaw（RAW 解码）— LGPL-2.1 / CDDL-1.0 双许可
+
+- 随包文件：`libraw.dll`、`dcraw_emu.exe`（位于 `build/libraw/`，经 electron-builder `extraResources` 打包到 `resources/libraw/`）。
+- 许可原文：[`build/libraw/LICENSE.LGPL`](build/libraw/LICENSE.LGPL)（GNU LGPL v2.1）与 [`build/libraw/LICENSE.CDDL`](build/libraw/LICENSE.CDDL)（CDDL 1.0），使用方可任选其一；版权与 dcraw、DCB/FBDD、X3F、Adobe DNG SDK 归属见 [`build/libraw/COPYRIGHT`](build/libraw/COPYRIGHT)。
+- LumEdit 以动态链接方式使用 LibRaw 并随包提供其完整许可与归属文本；该组件不随 LumEdit 核心代码的 PolyForm 许可改变其原有许可。
 
 ## 姊妹项目
 

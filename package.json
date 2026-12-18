@@ -3,6 +3,7 @@
   "version": "0.6.0",
   "build": 29,
   "private": true,
+  "license": "PolyForm-Noncommercial-1.0.0",
   "description": "LumEdit 光影轻修 - 纯本地单张精修桌面工具（裁剪/调色/LUT/叠加/保真导出）",
   "author": "LumEdit",
   "main": "dist-electron/main.cjs",

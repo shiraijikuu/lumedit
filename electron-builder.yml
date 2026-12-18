@@ -1,6 +1,6 @@
 appId: com.lumedit.desktop
 productName: LumEdit
-copyright: Copyright © 2026 LumEdit
+copyright: Copyright © 2026 LumEdit. Core code PolyForm Noncommercial 1.0.0; specified parts and prior releases MIT. See LICENSE-SCOPE.md
 directories:
   output: release
   buildResources: build
@@ -40,6 +40,19 @@ extraResources:
       - "**/*"
   - from: THIRD_PARTY_NOTICES.md
     to: THIRD_PARTY_NOTICES.md
+  # 自身许可文本随包（PolyForm 要求向接收者传递条款与 Required Notice）
+  - from: LICENSE
+    to: LICENSE
+  - from: LICENSE-MIT
+    to: LICENSE-MIT
+  - from: LICENSE-SCOPE.md
+    to: LICENSE-SCOPE.md
+  - from: COMMERCIAL-WORK-PERMISSION.md
+    to: COMMERCIAL-WORK-PERMISSION.md
+  - from: NOTICE
+    to: NOTICE
+  - from: LICENSE-INSTALLER.txt
+    to: LICENSE-INSTALLER.txt
 # 只保留中英两套 Chromium 语言包（其余约 38MB 裁掉）；应用自身界面语言由内置 i18n 提供
 electronLanguages:
   - zh-CN
@@ -70,6 +83,8 @@ nsis:
   installerIcon: build/icon.ico
   uninstallerIcon: build/icon.ico
   artifactName: LumEdit-${version}-setup.${ext}
+  # NSIS 安装许可页（合并文本：商用作品额外许可 + PolyForm + MIT）
+  license: LICENSE-INSTALLER.txt
   # 安装目录安全加固：强制独立 LumEdit 子文件夹 + 卸载防误删
   include: build/installer.nsh
 asar: true

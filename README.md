@@ -7,7 +7,7 @@
 > **中文：** 一款本地优先、隐私优先，面向 RAW、专业调色、蒙版、LUT 与水印的 Windows 桌面修图工具。
 
 [![Release / 版本](https://img.shields.io/github/v/release/shiraijikuu/lumedit)](https://github.com/shiraijikuu/lumedit/releases/latest)
-[![License / 许可证](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+[![License / 许可证](https://img.shields.io/badge/license-PolyForm%20NC%201.0.0%20%2B%20MIT-orange.svg)](LICENSE-SCOPE.md)
 [![Platform / 平台](https://img.shields.io/badge/platform-Windows-0078D4.svg)](https://github.com/shiraijikuu/lumedit/releases/latest)
 [![Tech / 技术](https://img.shields.io/badge/tech-Electron%20%2B%20Vue%203%20%2B%20WebGL2-42b883.svg)](https://github.com/shiraijikuu/lumedit)
 
@@ -19,7 +19,7 @@
 - **Platform / 平台：** Windows 10 / 11 x64
 - **Author / 作者：** shiraijikuu
 - **AI assistance / AI 协助：** OpenAI Codex
-- **License / 许可证：** MIT
+- **License / 许可证：** 核心代码 PolyForm Noncommercial 1.0.0，第三方组件与列明部分按原许可/MIT；历史版本继续 MIT。见 [LICENSE-SCOPE.md](LICENSE-SCOPE.md)；商业作品使用见 [COMMERCIAL-WORK-PERMISSION.md](COMMERCIAL-WORK-PERMISSION.md)。
 
 | LumEdit main window / LumEdit 主界面 | RAW loaded with color tools / 载入 RAW 与调色面板 |
 |---|---|
@@ -520,4 +520,4 @@ Tool keys follow Photoshop: `S` for the clone stamp, the `J` family for healing 
 **shiraijikuu**
 - LumEdit repository / LumEdit 仓库：https://github.com/shiraijikuu/lumedit
 - camera-watermark / 水印项目：https://github.com/shiraijikuu/camera-watermark
-- License / 许可证：MIT
+- License / 许可证：核心代码 PolyForm Noncommercial 1.0.0（历史版本 MIT），范围见 [LICENSE-SCOPE.md](LICENSE-SCOPE.md)；商用产出许可见 [COMMERCIAL-WORK-PERMISSION.md](COMMERCIAL-WORK-PERMISSION.md)

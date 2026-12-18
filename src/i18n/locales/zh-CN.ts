@@ -884,7 +884,7 @@ export  default {
     douyin: '抖音',
     github: 'GitHub',
     stack: 'Electron · Vue 3 · WebGL2',
-    license: 'MIT License',
+    license: 'PolyForm NC 1.0.0（核心）/ MIT（历史版本与列明素材）',
     done: '完成',
   },
   preset: {
