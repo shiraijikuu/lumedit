@@ -1,5 +1,6 @@
 import { normalizeRawSettings } from '../core/raw/rawWorkflow';
 import { normalizeRawDevelopment } from '../core/raw/rawDevelopment';
+import { normalizeRawAdjustParams } from '../core/raw/rawAdjustParams';
 // ============================================================
 // 类型契约（已定稿，撤销栈 / 工程文件 / 渲染入参统一复用）
 // ============================================================
@@ -1052,6 +1053,8 @@ export interface EditParams {
   raw?: import('../core/raw/rawWorkflow').RawSettings;
   /** Recoverable source identity and bounded last preview; never authorizes decoding. */
   rawDevelopment?: import('../core/raw/rawDevelopment').RawDevelopmentRef | null;
+  /** RAW 线性开发参数；只在 RAW 开发管线中消费。 */
+  rawAdjust?: import('../core/raw/rawAdjustParams').RawAdjustParams;
   geometry: GeometryParams;
   adjust: AdjustParams;
   /** 第一档：RGB 色调曲线（手绘控制点） */
@@ -1142,6 +1145,7 @@ function defaultHsl(): HslParams {
 
 export const defaultEditParams: EditParams = {
   rawDevelopment: null,
+  rawAdjust: { version: 1, exposure: 0, contrast: 0, highlights: 0, shadows: 0, whites: 0, blacks: 0, temperature: 0, tint: 0, vibrance: 0 },
   raw: { version: 1, enabled: false, source: null, fallbackReason: null },
   geometry: {
     x: 0,
@@ -1382,6 +1386,7 @@ export function ensureParams(p: Partial<EditParams> | null | undefined): EditPar
   if (!p) return out;
   out.raw = normalizeRawSettings(p.raw);
   out.rawDevelopment = normalizeRawDevelopment(p.rawDevelopment);
+  out.rawAdjust = normalizeRawAdjustParams(p.rawAdjust);
   if (p.geometry) Object.assign(out.geometry, p.geometry);
   if (p.adjust) Object.assign(out.adjust, d.adjust, p.adjust);
   if (p.curve) {
@@ -1637,6 +1642,7 @@ export function ensureParams(p: Partial<EditParams> | null | undefined): EditPar
 export function cloneParams(p: EditParams): EditParams {
   const cloned: EditParams = {
     rawDevelopment: normalizeRawDevelopment(p.rawDevelopment),
+    rawAdjust: normalizeRawAdjustParams(p.rawAdjust),
     raw: normalizeRawSettings(p.raw),
     geometry: { ...p.geometry },
     adjust: { ...p.adjust },

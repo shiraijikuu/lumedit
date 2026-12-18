@@ -8,6 +8,7 @@ import type {
   RawLocator,
 } from '@/core/raw/rawDecodeTypes';
 import type { RawCacheOffer, RawCacheUsage } from '@/core/raw/rawWorkflow';
+import { normalizeRawAdjustParams, type RawAdjustParams } from '@/core/raw/rawAdjustParams';
 
 export type RawDraftStatus = 'idle' | 'decoding' | 'ready' | 'compatibility' | 'error';
 export type RawDraftAction = 'retry' | 'relocate' | 'compatibility' | 'cancel';
@@ -33,6 +34,7 @@ export interface RawDevelopState {
   status: RawDraftStatus;
   failure: RawDevelopFailure['error'] | null;
   candidate: RawDevelopedSource | null;
+  adjust: RawAdjustParams;
 }
 
 function refFor(locator: RawLocator, quality: 'fast' | 'high', highBitDepth: boolean): RawDevelopmentRef {
@@ -79,7 +81,7 @@ export function createRawDevelopController(deps: RawDevelopDependencies) {
     // 8 GB and the built-in location: the same defaults as the RAW panel, so the
     // draft window never asks a question the user has not asked to answer.
     cacheOffer: null, cacheUsage: null, cacheQuotaBytes: 8 * 1024 * 1024 * 1024, compatibilityPreview: null,
-    status: 'idle', failure: null, candidate: null,
+    status: 'idle', failure: null, candidate: null, adjust: normalizeRawAdjustParams(undefined),
   });
   let generation = 0;
   let activeJob: string | null = null;
@@ -116,14 +118,26 @@ export function createRawDevelopController(deps: RawDevelopDependencies) {
       return false;
     }
   }
-  function openDraft(locator: RawLocator, preview?: unknown): void {
+  function openDraft(locator: RawLocator, preview?: unknown, adjust?: unknown): void {
     generation++;
     state.open = true; state.locator = locator; state.quality = 'high'; state.highBitDepth = false;
     state.cacheOffer = null; state.cacheUsage = null;
     state.failure = null; state.compatibilityPreview = null; activeJob = null;
+    state.adjust = normalizeRawAdjustParams(adjust);
     const ref = rebuildRef();
     state.status = 'idle'; state.candidate = null;
     if (ref) setCompatibilityPreview(preview);
+  }
+  /** Reopen a missing-source project in recovery mode while preserving its RAW adjustments. */
+  function openRecovery(ref: RawDevelopmentRef, adjust?: unknown): void {
+    generation++;
+    state.open = true; state.locator = null; state.ref = plainRef(ref);
+    state.quality = ref.development.quality; state.highBitDepth = ref.development.highBitDepth;
+    state.cacheOffer = null; state.cacheUsage = null;
+    state.compatibilityPreview = ref.lastPreview ? { ...ref.lastPreview } : null;
+    state.candidate = null; state.status = 'error'; activeJob = null;
+    state.adjust = normalizeRawAdjustParams(adjust);
+    state.failure = { code: 'RAW_SOURCE_MISSING' };
   }
   function setQuality(quality: 'fast' | 'high'): void {
     if (state.status === 'decoding') return;
@@ -214,7 +228,7 @@ export function createRawDevelopController(deps: RawDevelopDependencies) {
     state.open = false; state.candidate = null; state.failure = null; state.status = 'idle';
     if (jobId) await deps.cancel(jobId).catch(() => false);
   }
-  return { state, openDraft, setCompatibilityPreview, setQuality, setHighBitDepth, chooseCacheLocation, confirmCacheConsent, ensureCache, decodeDraft, setFailure, retryDraft, relocateDraft,
+  return { state, openDraft, openRecovery, setCompatibilityPreview, setQuality, setHighBitDepth, chooseCacheLocation, confirmCacheConsent, ensureCache, decodeDraft, setFailure, retryDraft, relocateDraft,
     chooseCompatibilityPreview, confirmDraft, cancelDraft, actionsForFailure: () => actionsFor(state.failure?.code ?? null) };
 }
 
