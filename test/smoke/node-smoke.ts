@@ -718,18 +718,19 @@ async function main(): Promise<void> {
     }
   }
 
-  // ============ 9. 真实图片端到端：追色是否真的把画面推向参考图 ============
-  // 用两张真实照片（camera-watermark 站点的修图前后样张）做量化验证，
-  // 不使用任何合成统计——避免"单测过了但真图上不成立"。
-  console.log('[color match] 真实照片端到端（sharp 解码 → 追色 → 复测）');
+  // ============ 9. 图片端到端：追色是否真的把画面推向参考图 ============
+  // 使用入库的确定性宽色域 JPEG fixture（由 test/fixtures/color-match/generate.mjs
+  // 生成），避免 CI 依赖仓外照片或开发者本机目录；仍经过真实 JPEG 解码、LUT 逐像素
+  // 处理和统计复测，而不是只验证纯函数。
+  console.log('[color match] 图片 fixture 端到端（sharp 解码 → 追色 → 复测）');
   {
     const sharp = (await import('sharp')).default;
-    const root = path.resolve(__dirname, '../../../camera-watermark-site/assets');
+    const root = path.resolve(__dirname, '../fixtures/color-match');
     const srcFile = path.join(root, 'before.jpg');
     const refFile = path.join(root, 'after.jpg');
-    const hasReal = fs.existsSync(srcFile) && fs.existsSync(refFile);
-    ok('找到真实样张（before/after.jpg）', hasReal);
-    if (hasReal) {
+    const hasFixture = fs.existsSync(srcFile) && fs.existsSync(refFile);
+    ok('找到追色 fixture（before/after.jpg）', hasFixture);
+    if (hasFixture) {
       const read = async (p: string): Promise<Uint8ClampedArray> => {
         const { data, info } = await sharp(p).resize(160, 160, { fit: 'inside' }).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
         void info;
@@ -740,7 +741,7 @@ async function main(): Promise<void> {
       const { labStatsFromPixels, buildColorMatchLut, sampleLut } = colorMatch;
       const srcStats = labStatsFromPixels(srcPx);
       const refStats = labStatsFromPixels(refPx);
-      ok('真实图统计到足够像素（' + srcStats.count + '/' + refStats.count + '）', srcStats.count > 1000 && refStats.count > 1000);
+      ok('fixture 统计到足够像素（' + srcStats.count + '/' + refStats.count + '）', srcStats.count > 1000 && refStats.count > 1000);
 
       const lut = buildColorMatchLut(srcStats, refStats, 1, 33);
       // 把 LUT 逐像素打到原图上
